@@ -3,7 +3,12 @@ on:
   workflow_dispatch:
   push:
     branches: [feat/platform-connect]
-    paths: [.github/workflows/platform-windows.yml]
+    paths:
+      - .github/workflows/platform-windows.yml
+      - apps/desktop/src/app/PlatformConnect*
+      - apps/desktop/src/window/DesktopApplicationMenu.ts
+      - infra/connect/tunnel/**
+      - scripts/build-desktop-artifact.ts
 permissions:
   contents: read
 jobs:
@@ -21,9 +26,12 @@ jobs:
         with:
           go-version-file: infra/connect/tunnel/go.mod
           cache: false
+      - name: 验证中继协议与授权
+        working-directory: infra/connect/tunnel
+        run: go test ./...
       - run: rustup update stable
       - run: vp install --frozen-lockfile
-      - run: vp run dist:desktop:win:x64 --output-dir artifacts
+      - run: vp run dist:desktop:win:x64 --output-dir artifacts --build-version 0.1.13-connect.${{ github.run_number }}
       - uses: actions/upload-artifact@v4
         with:
           name: T3-Code-Windows-x64
