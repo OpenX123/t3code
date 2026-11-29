@@ -11,7 +11,7 @@ jobs:
       matrix:
         include:
           - { os: windows-2025, target: win:x64, ext: exe }
-          - { os: macos-15, target: dmg:arm64, ext: dmg }
+          - { os: macos-26, target: dmg:arm64, ext: dmg }
           - { os: ubuntu-24.04, target: android, ext: apk }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 100
