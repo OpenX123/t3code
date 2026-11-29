@@ -2848,8 +2848,15 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       : { asarUnpack: ["**/node_modules/@transcribe-cpp/**/*.{dylib,so,so.*}"] }),
     extraResources: [
       ...DESKTOP_EXTRA_RESOURCES,
-      ...(platform === "mac" && arch !== "universal"
-        ? [{ from: "apps/desktop/prod-resources/platform-connect", to: "platform-connect" }]
+      ...((platform === "mac" || platform === "win") && arch !== "universal"
+        ? [
+            {
+              from:
+                "apps/desktop/prod-resources/" +
+                (platform === "win" ? "platform-connect.exe" : "platform-connect"),
+              to: platform === "win" ? "platform-connect.exe" : "platform-connect",
+            },
+          ]
         : []),
       ...(platform === "linux" ? LINUX_CAPTURE_EXTRA_RESOURCES : []),
       ...(platform === "linux" ? LINUX_BROWSER_SECRET_EXTRA_RESOURCES : []),
@@ -3862,17 +3869,24 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   if (options.platform !== "win") {
     yield* fs.copy(distDirs.serverDist, path.join(stageAppDir, "apps/server/dist"));
   }
-  if (options.platform === "mac" && options.arch !== "universal") {
+  if ((options.platform === "mac" || options.platform === "win") && options.arch !== "universal") {
+    const windows = options.platform === "win";
     yield* runCommand(
       ChildProcess.make(
         "go",
-        ["build", "-trimpath", "-o", path.join(stageResourcesDir, "platform-connect"), "."],
+        [
+          "build",
+          "-trimpath",
+          "-o",
+          path.join(stageResourcesDir, windows ? "platform-connect.exe" : "platform-connect"),
+          ".",
+        ],
         {
           cwd: path.join(repoRoot, "infra/connect/tunnel"),
           env: {
             ...process.env,
             CGO_ENABLED: "0",
-            GOOS: "darwin",
+            GOOS: windows ? "windows" : "darwin",
             GOARCH: options.arch === "arm64" ? "arm64" : "amd64",
           },
         },

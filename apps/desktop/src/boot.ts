@@ -1,6 +1,9 @@
 if (
   require("node:fs").existsSync(
-    require("node:path").join(process.resourcesPath, "platform-connect"),
+    require("node:path").join(
+      process.resourcesPath,
+      process.platform === "win32" ? "platform-connect.exe" : "platform-connect",
+    ),
   )
 ) {
   const path = require("node:path");

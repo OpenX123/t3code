@@ -22,7 +22,11 @@ let retry: NodeJS.Timeout | undefined;
 let access = "";
 let routes: Record<string, number> = {};
 let busy = false;
-const helper = () => join(process.resourcesPath, "platform-connect");
+const helper = () =>
+  join(
+    process.resourcesPath,
+    process.platform === "win32" ? "platform-connect.exe" : "platform-connect",
+  );
 const credentials = () => join(app.getPath("userData"), "platform-connect.bin");
 const notify = (message: string) =>
   dialog.showMessageBox({ type: "info", title: "设备互联", message });

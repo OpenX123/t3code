@@ -1,0 +1,31 @@
+name: Windows platform installer
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/platform-connect]
+    paths: [.github/workflows/platform-windows.yml]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb
+        with:
+          node-version-file: package.json
+          cache: false
+          run-install: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: infra/connect/tunnel/go.mod
+          cache: false
+      - run: rustup update stable
+      - run: vp install --frozen-lockfile
+      - run: vp run dist:desktop:win:x64 --output-dir artifacts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: T3-Code-Windows-x64
+          path: artifacts/*.exe
+          if-no-files-found: error
