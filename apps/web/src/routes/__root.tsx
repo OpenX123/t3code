@@ -234,7 +234,7 @@ function RootRouteBranch() {
         </>
       ) : (
         <FirstRunGate
-          enabled={primaryEnvironmentAuthenticated}
+          enabled={primaryEnvironmentAuthenticated && !window.desktopBridge?.platformAccount}
           hostedStatic={authGateState.status === "hosted-static"}
         >
           {appHosts}

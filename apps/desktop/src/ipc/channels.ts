@@ -152,6 +152,11 @@ export const CANCEL_PROVIDER_AUTH_CALLBACK_CHANNEL = "desktop:cancel-provider-au
 export const TAKE_LEGACY_LOCAL_STORAGE_CHANNEL = "desktop:take-legacy-local-storage";
 export const COMPLETE_LEGACY_LOCAL_STORAGE_CHANNEL = "desktop:complete-legacy-local-storage";
 
+export const PLATFORM_AVAILABLE = "desktop:platform-available";
+export const PLATFORM_STATUS = "desktop:platform-status";
+export const PLATFORM_LOGIN = "desktop:platform-login";
+export const PLATFORM_CONNECT = "desktop:platform-connect";
+export const PLATFORM_LOGOUT = "desktop:platform-logout";
 export const RESTART_AUDIO_SERVICE_CHANNEL = "desktop:restart-audio-service";
 
 export const START_FILE_DRAG_CHANNEL = "desktop:start-file-drag";

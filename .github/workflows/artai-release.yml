@@ -1,0 +1,92 @@
+name: ArtAI installers
+on:
+  push:
+    tags: ['artai-v*']
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, target: win:x64, ext: exe }
+          - { os: macos-15, target: dmg:arm64, ext: dmg }
+          - { os: ubuntu-24.04, target: android, ext: apk }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 100
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb
+        with: { node-version-file: package.json, run-install: false, cache: false }
+      - uses: actions/setup-go@v6
+        with: { go-version-file: infra/connect/tunnel/go.mod, cache: false }
+      - run: |
+          version="${GITHUB_REF_NAME#artai-v}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - run: vp install --frozen-lockfile
+      - if: matrix.target != 'android'
+        run: rustup update stable
+      - if: matrix.target != 'android'
+        run: vp run dist:desktop:${{ matrix.target }} --output-dir artifacts --build-version "$VERSION"
+      - if: matrix.target == 'android'
+        uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - if: matrix.target == 'android'
+        run: |
+          out="$PWD/apps/mobile/modules/artai-connect/android/src/main/jniLibs/arm64-v8a"
+          mkdir -p "$out" artifacts
+          (cd infra/connect/tunnel && CGO_ENABLED=0 GOOS=android GOARCH=arm64 go build -trimpath -o "$out/libartai_connect.so" .)
+          export ARTAI_ANDROID_VERSION_CODE="$GITHUB_RUN_NUMBER"
+          cd apps/mobile
+          export T3CODE_MOBILE_UPDATES_ENABLED=0 APP_VARIANT=production T3CODE_MOBILE_VERSION="$VERSION"
+          vp exec expo prebuild --platform android --no-install
+          cd android
+          printf '%s' "$SIGNING_STORE" | base64 -d > "$RUNNER_TEMP/release.p12"
+          chmod 600 "$RUNNER_TEMP/release.p12"
+          python3 - <<'PYTHON'
+          import os
+          import subprocess
+
+          env = os.environ.copy()
+          password = env.pop("SIGNING_PASSWORD")
+          env.pop("SIGNING_STORE")
+          for key, value in {
+              "store.file": os.path.join(env["RUNNER_TEMP"], "release.p12"),
+              "store.password": password,
+              "key.alias": "artai",
+              "key.password": password,
+          }.items():
+              env["ORG_GRADLE_PROJECT_android.injected.signing." + key] = value
+          subprocess.run(["./gradlew", ":app:assembleRelease", "-PreactNativeArchitectures=arm64-v8a",
+                          "-Pexpo.useLegacyPackaging=true"], env=env, check=True)
+          PYTHON
+          cp app/build/outputs/apk/release/app-release.apk "../../../artifacts/T3-Code-$VERSION-android-arm64.apk"
+        env:
+          SIGNING_STORE: ${{ secrets.ARTAI_ANDROID_STORE }}
+          SIGNING_PASSWORD: ${{ secrets.ARTAI_ANDROID_PASSWORD }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ matrix.ext }}
+          path: artifacts/*.${{ matrix.ext }}
+          if-no-files-found: error
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { pattern: 'installer-*', merge-multiple: true, path: installers }
+      - working-directory: installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          sha256sum *.apk *.dmg *.exe > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --latest \
+            --title "T3 Code ${GITHUB_REF_NAME#artai-v}" --notes 'Windows x64 下载 EXE，Apple 芯片 Mac 下载 DMG，Android arm64 下载 APK。各端登录同一个艺用智能账号，在设备列表中选择在线电脑。' *.apk *.dmg *.exe SHA256SUMS.txt

@@ -1,3 +1,4 @@
+import { buildPlatformConnect } from "./build-platform-connect.mjs";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -73,6 +74,7 @@ await waitForResources({
   tcpPort: port,
 });
 
+buildPlatformConnect();
 const childEnv = { ...process.env };
 delete childEnv.ELECTRON_RUN_AS_NODE;
 const devProtocolClient = resolveDevProtocolClient();

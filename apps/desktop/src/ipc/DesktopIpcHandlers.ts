@@ -40,6 +40,11 @@ import {
   setUpdateChannel,
 } from "./methods/updates.ts";
 import {
+  platformAvailable,
+  platformStatus,
+  platformLogin,
+  platformConnect,
+  platformLogout,
   getAppBranding,
   getDatabaseMigrationProgress,
   getLocalEnvironmentBootstraps,
@@ -105,6 +110,11 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
 
   yield* ipc.handleSync(takeLegacyLocalStorage);
   yield* ipc.handle(completeLegacyLocalStorage);
+  yield* ipc.handleSync(platformAvailable);
+  yield* ipc.handle(platformStatus);
+  yield* ipc.handle(platformLogin);
+  yield* ipc.handle(platformConnect);
+  yield* ipc.handle(platformLogout);
   yield* ipc.handleSync(getAppBranding);
   yield* ipc.handle(getDatabaseMigrationProgress);
   yield* installRelayTelemetryEnabled();

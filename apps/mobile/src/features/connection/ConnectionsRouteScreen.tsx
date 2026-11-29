@@ -1,3 +1,4 @@
+import { ArtaiDevices } from "./ArtaiDevices";
 import { useGT } from "gt-react-native";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 
@@ -54,6 +55,7 @@ export function ConnectionsRouteScreen() {
           paddingTop: 16,
         }}
       >
+        <ArtaiDevices />
         <LocalEnvironmentList
           environments={connectedEnvironments}
           expandedId={expandedId}

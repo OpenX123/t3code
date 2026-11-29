@@ -1,3 +1,5 @@
+import { setupPlatformConnect } from "./PlatformConnect.ts";
+import * as DesktopWebLinks from "./DesktopWebLinks.ts";
 import * as Cause from "effect/Cause";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
@@ -294,6 +296,15 @@ const startLocalBackend = Effect.gen(function* () {
     yield* desktopWindow.showConnectingSplash;
   }
   yield* primaryBackend.start;
+  const localAuth = yield* DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth;
+  const webLinks = yield* DesktopWebLinks.DesktopWebLinks;
+  const runPlatformAction = Effect.runPromiseWith(yield* Effect.context<never>());
+  setupPlatformConnect({
+    platform: environment.platform,
+    backend: backendConfig.httpBaseUrl,
+    bearer: () => runPlatformAction(localAuth.getBearerToken),
+    open: (url) => runPlatformAction(webLinks.receive(url)),
+  });
   yield* logBootstrapInfo("bootstrap backend start requested");
   yield* Effect.forkScoped(restartOnFeatureFlagChange(primaryBackend));
   // The renderer asks for this token first; minting it at readiness saves a round trip.

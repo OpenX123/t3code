@@ -96,9 +96,9 @@ const VARIANT_CONFIG = {
   },
   production: {
     appName: "T3 Code",
-    scheme: "t3code",
+    scheme: "artai-t3code",
     iosBundleIdentifier: "com.t3tools.t3code",
-    androidPackage: "com.t3tools.t3code",
+    androidPackage: "top.artai.t3code",
     relyingParty: "clerk.t3.codes",
     assets: RELEASE_ASSETS,
   },
@@ -306,6 +306,7 @@ const config: ExpoConfig = {
   android: {
     icon: variant.assets.appIcon,
     package: variant.androidPackage,
+    versionCode: Number(repoEnv.ARTAI_ANDROID_VERSION_CODE ?? 1),
     ...(repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE
       ? { googleServicesFile: repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE }
       : {}),

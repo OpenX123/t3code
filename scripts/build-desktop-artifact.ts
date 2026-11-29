@@ -63,7 +63,7 @@ import { Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 const LINUX_ICON_SIZES = [16, 22, 24, 32, 48, 64, 128, 256, 512] as const;
-const DESKTOP_APP_ID = "com.t3tools.t3code";
+const DESKTOP_APP_ID = "top.artai.t3code";
 const APPLE_TEAM_ID_PATTERN = /^[A-Z0-9]{10}$/u;
 
 const BuildPlatform = Schema.Literals(["mac", "linux", "win"]);
@@ -1064,7 +1064,8 @@ export function resolveWindowsServerAsarIgnoreGlobs(arch: typeof BuildArch.Type)
   ];
 }
 
-export const WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT = 80;
+// 当前 x64 安装包包含 109 个独立文件，其中包括设备互联客户端。
+export const WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT = 110;
 export const WINDOWS_SERVER_RESOURCE_SOURCE_DIR = "apps/desktop/prod-resources/windows-server";
 export const WINDOWS_SERVER_EXTRA_RESOURCES = [
   {
@@ -2798,9 +2799,7 @@ export function resolvePackageManagerUserAgent(packageManager: string): string {
 }
 
 export function resolveDesktopProductName(version: string): string {
-  return resolveDesktopUpdateChannel(version) === "nightly"
-    ? "T3 Code (Nightly)"
-    : (desktopPackageJson.productName ?? "T3 Code");
+  return resolveDesktopUpdateChannel(version) === "nightly" ? "T3 Code (Nightly)" : "T3 Code";
 }
 
 export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
@@ -2823,6 +2822,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     afterPack: (yield* Path.Path).join(yield* RepoRoot, "scripts/prepare-server-compile-cache.cjs"),
     appId: DESKTOP_APP_ID,
     productName: resolveDesktopProductName(version),
+    ...(process.env.T3CODE_ELECTRON_DIST ? { electronDist: process.env.T3CODE_ELECTRON_DIST } : {}),
     artifactName: "T3-Code-${version}-${arch}.${ext}",
     electronLanguages: [...DESKTOP_ELECTRON_LANGUAGES],
     // runAsNode stays on: the app starts its server, helpers and the `t3` shim by running this
@@ -2849,6 +2849,16 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       : { asarUnpack: ["**/node_modules/@transcribe-cpp/**/*.{dylib,so,so.*}"] }),
     extraResources: [
       ...DESKTOP_EXTRA_RESOURCES,
+      ...((platform === "mac" || platform === "win") && arch !== "universal"
+        ? [
+            {
+              from:
+                "apps/desktop/prod-resources/" +
+                (platform === "win" ? "platform-connect.exe" : "platform-connect"),
+              to: platform === "win" ? "platform-connect.exe" : "platform-connect",
+            },
+          ]
+        : []),
       ...(platform === "linux" ? LINUX_CAPTURE_EXTRA_RESOURCES : []),
       ...(platform === "linux" ? LINUX_BROWSER_SECRET_EXTRA_RESOURCES : []),
       ...(platform === "mac" ? MAC_APPLE_SPEECH_EXTRA_RESOURCES : []),
@@ -3859,6 +3869,31 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   }
   if (options.platform !== "win") {
     yield* fs.copy(distDirs.serverDist, path.join(stageAppDir, "apps/server/dist"));
+  }
+  if ((options.platform === "mac" || options.platform === "win") && options.arch !== "universal") {
+    const windows = options.platform === "win";
+    yield* runCommand(
+      ChildProcess.make(
+        "go",
+        [
+          "build",
+          "-trimpath",
+          "-o",
+          path.join(stageResourcesDir, windows ? "platform-connect.exe" : "platform-connect"),
+          ".",
+        ],
+        {
+          cwd: path.join(repoRoot, "infra/connect/tunnel"),
+          env: {
+            ...process.env,
+            CGO_ENABLED: "0",
+            GOOS: windows ? "windows" : "darwin",
+            GOARCH: options.arch === "arm64" ? "arm64" : "amd64",
+          },
+        },
+      ),
+      { label: "构建平台中继客户端", verbose: options.verbose },
+    );
   }
   yield* stageResourceMonitor({
     repoRoot,
