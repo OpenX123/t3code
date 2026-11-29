@@ -40,7 +40,13 @@ jobs:
         run: |
           out="$PWD/apps/mobile/modules/artai-connect/android/src/main/jniLibs/arm64-v8a"
           mkdir -p "$out" artifacts
-          (cd infra/connect/tunnel && CGO_ENABLED=0 GOOS=android GOARCH=arm64 go build -trimpath -o "$out/libartai_connect.so" .)
+          ndk_version=$(sed -n 's/^ndkVersion = "\([^"]*\)"/\1/p' apps/mobile/node_modules/react-native/gradle/libs.versions.toml)
+          test -n "$ndk_version"
+          sdkmanager "ndk;$ndk_version"
+          compiler="$ANDROID_HOME/ndk/$ndk_version/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
+          test -x "$compiler"
+          (cd infra/connect/tunnel && CGO_ENABLED=1 CC="$compiler" GOOS=android GOARCH=arm64 go build -trimpath -o "$out/libartai_connect.so" .)
+          readelf --dyn-syms --wide "$out/libartai_connect.so" | grep 'getaddrinfo' > /dev/null
           export ARTAI_ANDROID_VERSION_CODE="$GITHUB_RUN_NUMBER"
           cd apps/mobile
           export T3CODE_MOBILE_UPDATES_ENABLED=0 APP_VARIANT=production T3CODE_MOBILE_VERSION="$VERSION"
