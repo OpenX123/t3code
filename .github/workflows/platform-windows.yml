@@ -29,3 +29,22 @@ jobs:
           name: T3-Code-Windows-x64
           path: artifacts/*.exe
           if-no-files-found: error
+      - name: 验证安装程序和桌面启动
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem artifacts/*.exe -File -ErrorAction Stop).FullName
+          $dir = "C:\t3-platform-test"
+          $setup = Start-Process $installer -ArgumentList "/S", "/D=$dir" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "NSIS exit $($setup.ExitCode)" }
+          $relay = Join-Path $dir "resources/platform-connect.exe"
+          if (!(Test-Path $relay)) { throw "Missing relay client" }
+          $env:T3CODE_HOME = Join-Path $env:RUNNER_TEMP "t3-test-profile"
+          $app = Start-Process (Join-Path $dir "T3 Code.exe") -ArgumentList "--remote-debugging-port=19491" -PassThru
+          try {
+            for ($i = 0; $i -lt 90; $i++) {
+              try { $pages = Invoke-RestMethod http://127.0.0.1:19491/json/list -TimeoutSec 2 } catch { $pages = @() }
+              if ($pages | Where-Object { $_.type -eq "page" -and $_.url -like "t3code://app/*" }) { Write-Host "Desktop window ready"; return }
+              Start-Sleep 2
+            }
+            throw "Desktop window did not start"
+          } finally { if (!$app.HasExited) { Stop-Process -Id $app.Id } }
