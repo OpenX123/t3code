@@ -142,6 +142,15 @@ export function useArtaiSessionRestore() {
   }, []);
 }
 type Device = { id: string; name: string; online: boolean };
+async function fetchDevices(auth: string): Promise<Device[]> {
+  if (!auth) return [];
+  const response = await fetch("https://relay.artai.top/connect/devices?includeOffline=1", {
+    headers: { Authorization: "Bearer " + auth },
+  });
+  if (!response.ok) throw new Error("获取设备列表失败");
+  return response.json();
+}
+
 export function ArtaiDevices() {
   return native ? <AccountDevices /> : null;
 }
@@ -158,14 +167,7 @@ function AccountDevices() {
     async function load() {
       try {
         const auth = await token();
-        let list: Device[] = [];
-        if (auth) {
-          const res = await fetch("https://relay.artai.top/connect/devices?includeOffline=1", {
-            headers: { Authorization: "Bearer " + auth },
-          });
-          if (!res.ok) throw new Error();
-          list = await res.json();
-        }
+        const list = await fetchDevices(auth);
         if (active) {
           setError("");
           setDevices(list);
