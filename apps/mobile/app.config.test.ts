@@ -33,8 +33,11 @@ it.each([
 ])("keeps the iOS and Android identifiers for APP_VARIANT=%j", async (value, identifier) => {
   const config = await loadConfig(value);
   expect(config.ios?.bundleIdentifier).toBe(identifier);
-  expect(config.android?.package).toBe(identifier);
-  // Copied thread links open this app only while app.t3.codes lists it.
+  const isArtaiRelease = value === undefined || value === "production";
+  const androidPackage = isArtaiRelease ? "top.artai.t3code" : identifier;
+  expect(config.android?.package).toBe(androidPackage);
+  if (isArtaiRelease) expect(config.scheme).toBe("artai-t3code");
+  // HTTPS 线程链接需要域名所有者同时声明对应应用。
   const host = new URL(DEFAULT_HOSTED_APP_URL).host;
   expect(config.ios?.associatedDomains).toContain(`applinks:${host}`);
   expect(appleAppSiteAssociation.applinks.details[0]?.appIDs).toContain(
@@ -43,5 +46,8 @@ it.each([
   expect(config.android?.intentFilters?.[0]?.data).toEqual([
     { scheme: "https", host, pathPrefix: "/threads/" },
   ]);
-  expect(assetLinks.map((link) => link.target.package_name)).toContain(identifier);
+  // 上游域名只关联上游应用，艺用正式包使用自己的 URI scheme 登录。
+  const hostedPackages = assetLinks.map((link) => link.target.package_name);
+  expect(hostedPackages).toContain(identifier);
+  if (isArtaiRelease) expect(hostedPackages).not.toContain(androidPackage);
 });
