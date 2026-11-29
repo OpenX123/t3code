@@ -121,23 +121,29 @@ func (r *relay) checkLease(key sessionKey, l *lease, now time.Time) bool {
 	return false
 }
 
+type registeredDevice struct {
+	ID       string    `json:"id"`
+	Name     string    `json:"name"`
+	LastSeen time.Time `json:"lastSeen"`
+	Online   bool      `json:"online"`
+}
+
+func (r *relay) registeredDevices(sub string) []registeredDevice {
+	r.mu.Lock()
+	list := []registeredDevice{}
+	for _, v := range r.registry.users[sub].Devices {
+		list = append(list, registeredDevice{v.ID, v.Name, v.LastSeen, r.devices[sub][v.ID] != nil})
+	}
+	r.mu.Unlock()
+	sort.Slice(list, func(i, j int) bool { return list[i].ID < list[j].ID })
+	return list
+}
+
 func (r *relay) manage(w http.ResponseWriter, q *http.Request, sub string) {
 	w.Header().Set("Cache-Control", "no-store")
 	const root = "/connect/manage/devices"
 	if q.URL.Path == root && q.Method == "GET" {
-		type entry struct {
-			ID       string    `json:"id"`
-			Name     string    `json:"name"`
-			LastSeen time.Time `json:"lastSeen"`
-			Online   bool      `json:"online"`
-		}
-		r.mu.Lock()
-		list := []entry{}
-		for _, v := range r.registry.users[sub].Devices {
-			list = append(list, entry{v.ID, v.Name, v.LastSeen, r.devices[sub][v.ID] != nil})
-		}
-		r.mu.Unlock()
-		sort.Slice(list, func(i, j int) bool { return list[i].ID < list[j].ID })
+		list := r.registeredDevices(sub)
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(list)
 		return
@@ -265,6 +271,12 @@ func (r *relay) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 	id := q.URL.Query().Get("id")
 	name := q.URL.Query().Get("name")
 	if q.URL.Path == "/connect/devices" && q.Method == "GET" {
+		if q.URL.Query().Get("includeOffline") == "1" {
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(r.registeredDevices(sub))
+			return
+		}
 		r.mu.Lock()
 		list := []device{}
 		for _, d := range r.devices[sub] {

@@ -163,3 +163,26 @@ it("配对凭据按请求编号回传，失败也能准确结束对应请求", a
     expect(replies).toContainEqual({ op: "minted", req: 19, credential: "" });
   });
 });
+
+it("侧栏自动发现其他设备并保留离线状态，兼容只返回在线设备的中继", async () => {
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(tokenResponse())
+    .mockResolvedValueOnce(
+      Response.json([
+        { id: "stable-id", name: "本机" },
+        { id: "a", name: "A" },
+        { id: "b", name: "B", online: false },
+      ]),
+    );
+  vi.stubGlobal("fetch", fetcher);
+  const platform = await import("./PlatformConnect.ts");
+  platform.setupPlatformConnect(config);
+  expect(await platform.platformStatus()).toEqual({
+    signedIn: true,
+    devices: [
+      { id: "a", name: "A", online: true },
+      { id: "b", name: "B", online: false },
+    ],
+  });
+});

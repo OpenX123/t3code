@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off globalFetch:off globalTimers:off -- Electron 主进程的原生适配层负责回调端口、钥匙串和子进程生命周期。
-import { app, dialog, shell, safeStorage } from "electron";
+import { app, BrowserWindow, dialog, shell, safeStorage } from "electron";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeHttp from "node:http";
@@ -37,7 +37,7 @@ let accessExpiresAt = 0;
 const expiredSession = new Error("登录已失效，请重新登录。");
 const helper = (platform: NodeJS.Platform) =>
   NodePath.join(
-    process.resourcesPath,
+    app.isPackaged === false ? __dirname : process.resourcesPath,
     platform === "win32" ? "platform-connect.exe" : "platform-connect",
   );
 const credentials = () => NodePath.join(app.getPath("userData"), "platform-connect.bin");
@@ -303,34 +303,68 @@ export async function logoutPlatformAccount() {
     await notify("退出时遇到错误，请检查本机凭据文件和系统钥匙串。");
   }
 }
+export function hasPlatformHelper(platform: NodeJS.Platform) {
+  return Boolean(process.resourcesPath && NodeFS.existsSync(helper(platform)));
+}
 export function setupPlatformConnect(input: Config) {
-  if (!process.resourcesPath || !NodeFS.existsSync(helper(input.platform))) return;
+  if (!hasPlatformHelper(input.platform)) return;
   config = input;
   app.once("before-quit", invalidate);
   restoreInBackground();
 }
-export async function showPlatformDevices() {
+export async function loginPlatformAccount() {
   if (busy) return;
   const current = generation;
   busy = true;
   try {
     if (!config) throw new Error("请先启动本机环境。");
     if (!access || performance.now() >= accessExpiresAt) await restore();
+    if (generation !== current || access) return;
+    const tokens = await login();
     if (generation !== current) return;
-    if (!access) {
-      const tokens = await login();
-      if (generation !== current) return;
-      routes = {};
-      activate(tokens, installationId());
-    }
-    const res = await fetch(origin + "/connect/devices", {
-      headers: { Authorization: "Bearer " + access },
-      signal: AbortSignal.timeout(10000),
-    });
-    if (!res.ok) throw new Error("无法获取设备列表，请稍后重试。");
-    const list = ((await res.json()) as { id: string; name: string }[]).filter(
-      (d) => d.id !== deviceId,
-    );
+    routes = {};
+    activate(tokens, installationId());
+    const window = BrowserWindow.getAllWindows().find((item) => item.isVisible());
+    window?.focus();
+  } finally {
+    busy = false;
+  }
+}
+
+export async function platformStatus() {
+  const current = generation;
+  const empty = { signedIn: false, devices: [] };
+  if (!config || !NodeFS.existsSync(credentials())) return empty;
+  if (!access || performance.now() >= accessExpiresAt) await restore();
+  if (!access || generation !== current) return empty;
+  const res = await fetch(origin + "/connect/devices?includeOffline=1", {
+    headers: { Authorization: "Bearer " + access },
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!res.ok) throw new Error("暂时无法获取设备列表");
+  const devices = (await res.json()) as { id: string; name: string; online?: boolean }[];
+  if (generation !== current) return empty;
+  return {
+    signedIn: true,
+    devices: devices
+      .filter((item) => item.id !== deviceId)
+      .map((item) => ({ ...item, online: item.online ?? true }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+  };
+}
+
+export function connectDevice(id: string) {
+  if (!access || !send({ op: "pair", id })) throw new Error("设备连接组件正在重连，请稍后再试。");
+}
+
+export async function showPlatformDevices() {
+  if (busy) return;
+  const current = generation;
+  try {
+    await loginPlatformAccount();
+    if (generation !== current) return;
+    const { devices } = await platformStatus();
+    const list = devices.filter((device) => device.online);
     if (generation !== current) return;
     const choice = await dialog.showMessageBox({
       title: "设备互联",
@@ -341,15 +375,11 @@ export async function showPlatformDevices() {
     });
     if (generation !== current) return;
     if (choice.response < list.length) {
-      if (!send({ op: "pair", id: list[choice.response]!.id })) {
-        await notify("设备连接组件正在重连，请稍后再试。");
-      }
+      connectDevice(list[choice.response]!.id);
     } else if (choice.response === list.length) {
       await logoutPlatformAccount();
     }
   } catch (err) {
     if (generation === current) await notify(err instanceof Error ? err.message : "连接失败");
-  } finally {
-    busy = false;
   }
 }

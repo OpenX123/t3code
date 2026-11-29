@@ -26,6 +26,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Ref from "effect/Ref";
+import * as PlatformAccount from "../../app/PlatformConnect.ts";
 import * as DesktopState from "../../app/DesktopState.ts";
 
 import * as DesktopBackendConfiguration from "../../backend/DesktopBackendConfiguration.ts";
@@ -625,4 +626,42 @@ export const restartAudioService = DesktopIpc.makeIpcMethod({
   payload: Schema.Void,
   result: Schema.Boolean,
   handler: ElectronAudio.restart,
+});
+
+export const platformAvailable = DesktopIpc.makeSyncIpcMethod({
+  channel: IpcChannels.PLATFORM_AVAILABLE,
+  result: Schema.Boolean,
+  handler: () =>
+    Effect.map(DesktopEnvironment.DesktopEnvironment, (env) =>
+      PlatformAccount.hasPlatformHelper(env.platform),
+    ),
+});
+export const platformStatus = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PLATFORM_STATUS,
+  payload: Schema.Void,
+  result: Schema.Struct({
+    signedIn: Schema.Boolean,
+    devices: Schema.Array(
+      Schema.Struct({ id: Schema.String, name: Schema.String, online: Schema.Boolean }),
+    ),
+  }),
+  handler: () => Effect.promise(PlatformAccount.platformStatus),
+});
+export const platformLogin = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PLATFORM_LOGIN,
+  payload: Schema.Void,
+  result: Schema.Void,
+  handler: () => Effect.promise(PlatformAccount.loginPlatformAccount),
+});
+export const platformConnect = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PLATFORM_CONNECT,
+  payload: Schema.String,
+  result: Schema.Void,
+  handler: (id) => Effect.sync(() => PlatformAccount.connectDevice(id)),
+});
+export const platformLogout = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PLATFORM_LOGOUT,
+  payload: Schema.Void,
+  result: Schema.Void,
+  handler: () => Effect.promise(PlatformAccount.logoutPlatformAccount),
 });
