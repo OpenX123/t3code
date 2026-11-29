@@ -13,7 +13,7 @@ export function PlatformAccountSidebar() {
 function AccountDevices({ account }: { account: Account }) {
   const [status, setStatus] = useState<Awaited<ReturnType<Account["status"]>>>();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<"status" | "action" | null>(null);
   const gt = useGT();
   const [updates] = useState(() => new EventTarget());
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- 挂载时订阅主进程设备状态并定时检查上下线。
@@ -29,10 +29,10 @@ function AccountDevices({ account }: { account: Account }) {
         const result = await account.status();
         if (active && current === request) {
           setStatus(result);
-          setError("");
+          setError(null);
         }
       } catch {
-        if (active && current === request) setError(gt("设备状态暂时不可用"));
+        if (active && current === request) setError("status");
       }
       if (active && current === request) timer = window.setTimeout(refresh, 15000);
     }
@@ -43,15 +43,15 @@ function AccountDevices({ account }: { account: Account }) {
       updates.removeEventListener("refresh", refresh);
       window.clearTimeout(timer);
     };
-  }, [account, updates, gt]);
+  }, [account, updates]);
   async function act(action: () => Promise<void>) {
     setBusy(true);
-    setError("");
+    setError(null);
     try {
       await action();
       updates.dispatchEvent(new Event("refresh"));
     } catch {
-      setError(gt("操作未完成，请重试"));
+      setError("action");
     }
     setBusy(false);
   }
@@ -103,7 +103,7 @@ function AccountDevices({ account }: { account: Account }) {
       )}
       {error && (
         <p role="status" className="text-xs text-muted-foreground">
-          {error}
+          {error === "status" ? gt("设备状态暂时不可用") : gt("操作未完成，请重试")}
         </p>
       )}
     </section>
