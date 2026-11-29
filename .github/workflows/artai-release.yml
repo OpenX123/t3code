@@ -56,24 +56,13 @@ jobs:
           cd android
           printf '%s' "$SIGNING_STORE" | base64 -d > "$RUNNER_TEMP/release.p12"
           chmod 600 "$RUNNER_TEMP/release.p12"
-          python3 - <<'PYTHON'
-          import os
-          import subprocess
-
-          env = os.environ.copy()
-          password = env.pop("SIGNING_PASSWORD")
-          env.pop("SIGNING_STORE")
-          for key, value in {
-              "store.file": os.path.join(env["RUNNER_TEMP"], "release.p12"),
-              "store.password": password,
-              "key.alias": "artai",
-              "key.password": password,
-          }.items():
-              env["ORG_GRADLE_PROJECT_android.injected.signing." + key] = value
-          subprocess.run(["./gradlew", ":app:assembleRelease", "-PreactNativeArchitectures=arm64-v8a",
-                          "-Pexpo.useLegacyPackaging=true"], env=env, check=True)
-          PYTHON
-          cp app/build/outputs/apk/release/app-release.apk "../../../artifacts/T3-Code-$VERSION-android-arm64.apk"
+          ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a -Pexpo.useLegacyPackaging=true
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          apk="../../../artifacts/T3-Code-$VERSION-android-arm64.apk"
+          "$signer" sign --ks "$RUNNER_TEMP/release.p12" --ks-key-alias artai \
+            --ks-pass env:SIGNING_PASSWORD --key-pass env:SIGNING_PASSWORD --out "$apk" app/build/outputs/apk/release/app-release.apk
+          "$signer" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/apk-signing.txt"
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 02bff3724dc1a0a885ef7a3463ae4ce4a842fce63ef0b4381259fd29f8f8b9cf' "$RUNNER_TEMP/apk-signing.txt"
         env:
           SIGNING_STORE: ${{ secrets.ARTAI_ANDROID_STORE }}
           SIGNING_PASSWORD: ${{ secrets.ARTAI_ANDROID_PASSWORD }}
