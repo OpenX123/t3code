@@ -2,10 +2,12 @@ name: ArtAI installers
 on:
   push:
     tags: ['artai-v*']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
   build:
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'artai-v')
     strategy:
       fail-fast: false
       matrix:
