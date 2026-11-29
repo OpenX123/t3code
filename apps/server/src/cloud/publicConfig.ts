@@ -164,6 +164,7 @@ function makePublicValueConfig(name: string, fallback: string) {
 }
 
 export interface CloudCliOAuthConfig {
+  readonly authorizationEndpoint?: string;
   readonly tokenEndpoint: string;
   readonly deviceAuthorizationEndpoint: string;
   readonly clientId: string;
@@ -179,6 +180,18 @@ export function makeCloudCliOAuthConfig({
   readonly clerkPublishableKeyFallback?: string;
   readonly clerkCliOAuthClientIdFallback?: string;
 } = {}) {
+  if (process.env.T3CODE_IDENTITY_PROVIDER === "hong-kong") {
+    const endpoint = "https://relay.artai.top/identity/realms/t3/protocol/openid-connect";
+    return Config.succeed<CloudCliOAuthConfig>({
+      authorizationEndpoint: `${endpoint}/auth`,
+      tokenEndpoint: `${endpoint}/token`,
+      deviceAuthorizationEndpoint: `${endpoint}/auth/device`,
+      clientId: "t3-desktop",
+      loopbackPort: CLOUD_CLI_OAUTH_LOOPBACK_PORT,
+      redirectUri: connectLoopbackRedirectUri(CLOUD_CLI_OAUTH_LOOPBACK_PORT),
+      scopes: CLOUD_CLI_OAUTH_SCOPES,
+    });
+  }
   return Config.all({
     clerkPublishableKey: makePublicValueConfig(
       "T3CODE_CLERK_PUBLISHABLE_KEY",
