@@ -31,7 +31,8 @@ function isSnapShotEvent(value: unknown): value is DesktopSnapShotEvent {
   );
 }
 
-exposeClerkBridge({ passkeys: true });
+const platformAvailable = ipcRenderer.sendSync(IpcChannels.PLATFORM_AVAILABLE) === true;
+if (!platformAvailable) exposeClerkBridge({ passkeys: true });
 
 // Runs before any app script reads localStorage. See DesktopLegacyLocalStorage.
 try {
@@ -104,6 +105,16 @@ function unwrapEnsureSshEnvironmentResult(result: unknown) {
 }
 
 contextBridge.exposeInMainWorld("desktopBridge", {
+  ...(platformAvailable
+    ? {
+        platformAccount: {
+          status: () => ipcRenderer.invoke(IpcChannels.PLATFORM_STATUS),
+          login: () => ipcRenderer.invoke(IpcChannels.PLATFORM_LOGIN),
+          connect: (id: string) => ipcRenderer.invoke(IpcChannels.PLATFORM_CONNECT, id),
+          logout: () => ipcRenderer.invoke(IpcChannels.PLATFORM_LOGOUT),
+        },
+      }
+    : {}),
   getDatabaseMigrationProgress: () =>
     ipcRenderer.invoke(IpcChannels.GET_DATABASE_MIGRATION_PROGRESS_CHANNEL),
   getAppBranding: () => {

@@ -6,12 +6,7 @@ if (
     ),
   )
 ) {
-  const path = require("node:path");
-  const oldHome = path.join(require("node:os").homedir(), ".t3-hk");
-  process.env.T3CODE_HOME ??= require("node:fs").existsSync(oldHome)
-    ? oldHome
-    : path.join(require("node:os").homedir(), ".t3-platform");
-  process.env.T3CODE_PLATFORM_DESKTOP = "1";
+  if (process.env.T3CODE_HOME?.trim()) process.env.T3CODE_PLATFORM_DESKTOP = "1";
   process.env.T3CODE_DISABLE_AUTO_UPDATE = "1";
 }
 require("./compileCache.cjs");

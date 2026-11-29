@@ -1,3 +1,4 @@
+import { buildPlatformConnect } from "./build-platform-connect.mjs";
 import * as NodeChildProcess from "node:child_process";
 import * as NodePath from "node:path";
 
@@ -14,6 +15,7 @@ NodeChildProcess.execFileSync(
   { stdio: "inherit" },
 );
 
+buildPlatformConnect();
 const childEnv = { ...process.env };
 delete childEnv.ELECTRON_RUN_AS_NODE;
 

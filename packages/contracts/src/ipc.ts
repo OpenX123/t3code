@@ -1110,6 +1110,15 @@ export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
 export interface DesktopBridge {
+  readonly platformAccount?: {
+    status(): Promise<{
+      signedIn: boolean;
+      devices: ReadonlyArray<{ id: string; name: string; online: boolean }>;
+    }>;
+    login(): Promise<void>;
+    connect(id: string): Promise<void>;
+    logout(): Promise<void>;
+  };
   getAppBranding: () => DesktopAppBranding | null;
   getDatabaseMigrationProgress?: () => Promise<DatabaseMigrationProgress | null>;
   /** `null` until the desktop host has read the login shell's environment; ask again later. */

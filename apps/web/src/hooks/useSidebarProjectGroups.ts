@@ -45,5 +45,21 @@ export function useSidebarProjectGroups() {
     },
     resolve,
   );
-  return sortSidebarV2ProjectGroups(unsortedGroups, threads, sortOrder, delegatedUnderParent);
+  const sorted = sortSidebarV2ProjectGroups(
+    unsortedGroups,
+    threads,
+    sortOrder,
+    delegatedUnderParent,
+  );
+  if (!window.desktopBridge?.platformAccount || sortOrder === "manual") return sorted;
+  return sorted.toSorted((a, b) => {
+    if (a.environmentId === b.environmentId) return 0;
+    if (a.environmentId === primaryEnvironmentId) return -1;
+    if (b.environmentId === primaryEnvironmentId) return 1;
+    return (
+      (labels.get(a.environmentId) ?? a.environmentId).localeCompare(
+        labels.get(b.environmentId) ?? b.environmentId,
+      ) || a.environmentId.localeCompare(b.environmentId)
+    );
+  });
 }
