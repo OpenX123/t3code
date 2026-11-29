@@ -419,8 +419,8 @@ func (r *relay) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 	r.mu.Unlock()
 }
 func main() {
-	if len(os.Args) == 2 && os.Args[1] == "desktop" {
-		desktop()
+	if len(os.Args) == 2 && (os.Args[1] == "desktop" || os.Args[1] == "mobile") {
+		desktop(os.Args[1] == "desktop")
 		return
 	}
 	endpoint := os.Getenv("USERINFO_URL")

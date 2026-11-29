@@ -174,7 +174,7 @@ func (b *bridge) pair(ctx context.Context, id string) error {
 	emit(map[string]string{"op": "paired", "id": id, "url": "http://" + l.Addr().String() + "/#token=" + url.QueryEscape(cred)})
 	return nil
 }
-func desktop() {
+func desktop(hosting bool) {
 	sc := bufio.NewScanner(os.Stdin)
 	if !sc.Scan() {
 		return
@@ -184,7 +184,7 @@ func desktop() {
 		return
 	}
 	host, _, err := net.SplitHostPort(init.Backend)
-	if err != nil || host != "127.0.0.1" {
+	if hosting && (err != nil || host != "127.0.0.1") {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -202,7 +202,9 @@ func desktop() {
 			emit(map[string]string{"op": "route-unavailable", "id": id})
 		}
 	}
-	go b.host(ctx)
+	if hosting {
+		go b.host(ctx)
+	}
 	for sc.Scan() {
 		var c command
 		if json.Unmarshal(sc.Bytes(), &c) != nil {
