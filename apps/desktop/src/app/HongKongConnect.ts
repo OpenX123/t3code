@@ -179,7 +179,7 @@ async function restore() {
   }
 }
 export function setupHongKongConnect(input: Config) {
-  if (!existsSync(helper())) return;
+  if (!process.resourcesPath || !existsSync(helper())) return;
   config = input;
   app.once("before-quit", stop);
   void restore();
