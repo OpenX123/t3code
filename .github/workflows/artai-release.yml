@@ -44,7 +44,7 @@ jobs:
           mkdir -p "$out" artifacts
           ndk_version=$(sed -n 's/^ndkVersion = "\([^"]*\)"/\1/p' apps/mobile/node_modules/react-native/gradle/libs.versions.toml)
           test -n "$ndk_version"
-          sdkmanager "ndk;$ndk_version"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk_version"
           compiler="$ANDROID_HOME/ndk/$ndk_version/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
           test -x "$compiler"
           (cd infra/connect/tunnel && CGO_ENABLED=1 CC="$compiler" GOOS=android GOARCH=arm64 go build -trimpath -o "$out/libartai_connect.so" .)
