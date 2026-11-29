@@ -27,7 +27,7 @@ jobs:
           set -eu
           [[ "$RUN_ID" =~ ^[0-9]+$ ]]
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > candidate.json
-          node -e 'const r=require("./candidate.json"); if(r.path!==".github/workflows/artai-release.yml" || !/^artai-v\d+\.\d+\.\d+$/.test(r.head_branch)) process.exit(1); console.log("sha="+r.head_sha)' >> "$GITHUB_OUTPUT"
+          node -e 'const r=require("./candidate.json"); if(r.path!==".github/workflows/artai-release.yml" || (r.event!=="workflow_dispatch" && !/^artai-v\d+\.\d+\.\d+$/.test(r.head_branch))) process.exit(1); console.log("sha="+r.head_sha)' >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           ref: ${{ steps.candidate.outputs.sha }}
@@ -48,7 +48,7 @@ jobs:
           Get-FileHash $installer.FullName
           $process = Start-Process $installer.FullName -ArgumentList '/S', "/D=$target" -PassThru -Wait
           if ($process.ExitCode -ne 0) { throw "安装失败 $($process.ExitCode)" }
-          $app = Join-Path $target 'T3 Code.exe'
+          $app = Join-Path $target 'T3Code(Dev).exe'
           Get-Item $app | Select-Object -ExpandProperty VersionInfo
           node scripts/smoke-desktop-app.ts --executable "$app" --artifacts-dir windows-smoke
       - if: failure()

@@ -632,6 +632,9 @@ export function HomeScreen(props: HomeScreenProps) {
         "this environment");
   const emptyState = deriveHomeEmptyState(props.catalogState, props.projects.length, m);
 
+  const onlineDevices =
+    props.visible && Platform.OS === "android" ? <ArtaiDevices onlineOnly /> : null;
+
   if (!hasAnyThreads) {
     return (
       <View className={containerClassName}>
@@ -670,9 +673,7 @@ export function HomeScreen(props: HomeScreenProps) {
                 }
                 variant="plain"
               />
-              {Platform.OS === "android" && emptyState.showsAddEnvironment ? (
-                <ArtaiDevices />
-              ) : null}
+              {onlineDevices}
               {emptyState.loading ? (
                 <View className="mt-4 items-center">
                   <AppActivityIndicator colorClassName="accent-icon-muted" />
@@ -690,6 +691,7 @@ export function HomeScreen(props: HomeScreenProps) {
   const v2ListHeader = (
     <>
       {listHeader}
+      {onlineDevices}
       <HostPressureBanner />
       {Platform.OS === "ios" && workspace ? (
         <ThreadListFilters
@@ -766,6 +768,7 @@ export function HomeScreen(props: HomeScreenProps) {
           <View className="w-full">
             <HostPressureBanner />
           </View>
+          {onlineDevices}
           {v2ListEmpty}
         </View>
       </ScreenContent>

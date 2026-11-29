@@ -7,7 +7,7 @@ import { Platform, View } from "react-native";
 import { AppText as Text } from "./ui/AppText";
 import { T3Wordmark } from "./T3Wordmark";
 import { IPAD_HOME_TITLE_OFFSET } from "../lib/layoutMetrics";
-import { resolveMobileStageLabel } from "../lib/mobileBranding";
+import { MOBILE_APP_DISPLAY_NAME, resolveMobileStageLabel } from "../lib/mobileBranding";
 import { useAndroidControlSizing } from "./ui/useAndroidControlSizing";
 
 const BRAND_MAX_FONT_SCALE = 1.4;
@@ -36,6 +36,22 @@ export function CompactBrandTitle(
   const showStage =
     !props.fit || availableWidth === null || fullWidth === null || fullWidth <= availableWidth;
 
+  if (Platform.OS === "android") {
+    return (
+      <Text
+        role="heading"
+        accessibilityLabel={props.accessibilityLabel ?? MOBILE_APP_DISPLAY_NAME}
+        allowFontScaling={props.allowFontScaling}
+        maxFontSizeMultiplier={BRAND_MAX_FONT_SCALE}
+        numberOfLines={1}
+        className="min-w-0 shrink font-t3-medium text-foreground"
+        style={{ fontSize: 21 * scale, letterSpacing: -0.5 * scale }}
+      >
+        {MOBILE_APP_DISPLAY_NAME}
+      </Text>
+    );
+  }
+
   const title = (
     <View
       onLayout={
@@ -46,11 +62,7 @@ export function CompactBrandTitle(
       accessible
       role="heading"
       className="flex-row items-center gap-1.5"
-      style={[
-        { marginLeft: titleOffset },
-        Platform.OS === "android" && { gap: 5.25 * scale },
-        props.fit && { flexShrink: 0 },
-      ]}
+      style={[{ marginLeft: titleOffset }, props.fit && { flexShrink: 0 }]}
     >
       <T3Wordmark colorClassName="accent-icon" height={Math.round(15 * scale)} />
       {/* A logo beside a fixed-size wordmark: it may grow with Dynamic Type, not crowd the bar. */}
@@ -63,14 +75,7 @@ export function CompactBrandTitle(
         {WORDMARK_SUFFIX}
       </Text>
       {showStage ? (
-        <View
-          className="rounded-full bg-subtle px-1.5 py-0.5"
-          style={
-            Platform.OS === "android"
-              ? { paddingHorizontal: 5.25 * scale, paddingVertical: 1.75 * scale }
-              : undefined
-          }
-        >
+        <View className="rounded-full bg-subtle px-1.5 py-0.5">
           <Text
             allowFontScaling={props.allowFontScaling}
             maxFontSizeMultiplier={BRAND_MAX_FONT_SCALE}

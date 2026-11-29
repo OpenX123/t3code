@@ -3,11 +3,16 @@ on:
   push:
     tags: ['artai-v*']
   workflow_dispatch:
+    inputs:
+      version:
+        description: Candidate version
+        required: true
+        type: string
 permissions:
   contents: read
 jobs:
   build:
-    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'artai-v')
+    if: github.event_name == 'workflow_dispatch' || (github.ref_type == 'tag' && startsWith(github.ref_name, 'artai-v'))
     strategy:
       fail-fast: false
       matrix:
@@ -26,8 +31,10 @@ jobs:
         with: { node-version-file: package.json, run-install: false, cache: false }
       - uses: actions/setup-go@v6
         with: { go-version-file: infra/connect/tunnel/go.mod, cache: false }
-      - run: |
-          version="${GITHUB_REF_NAME#artai-v}"
+      - env:
+          CANDIDATE_VERSION: ${{ inputs.version }}
+        run: |
+          version="${CANDIDATE_VERSION:-${GITHUB_REF_NAME#artai-v}}"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           echo "VERSION=$version" >> "$GITHUB_ENV"
       - run: vp install --frozen-lockfile
@@ -73,7 +80,7 @@ jobs:
           path: artifacts/*.${{ matrix.ext }}
           if-no-files-found: error
   release:
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-latest
     permissions: { contents: write }
@@ -87,4 +94,4 @@ jobs:
           set -eu
           sha256sum *.apk *.dmg *.exe > SHA256SUMS.txt
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
-            --title "T3 Code ${GITHUB_REF_NAME#artai-v}" --notes 'Windows x64 下载 EXE，Apple 芯片 Mac 下载 DMG，Android arm64 下载 APK。各端登录同一个艺用智能账号，在设备列表中选择在线电脑。' *.apk *.dmg *.exe SHA256SUMS.txt
+            --title "T3Code(Dev) ${GITHUB_REF_NAME#artai-v}" --notes 'Windows x64 下载 EXE，Apple 芯片 Mac 下载 DMG，Android arm64 下载 APK。各端登录同一个账号，在设备列表中选择在线电脑。' *.apk *.dmg *.exe SHA256SUMS.txt

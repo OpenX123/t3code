@@ -55,7 +55,7 @@ export function ConnectionsRouteScreen() {
           paddingTop: 16,
         }}
       >
-        <ArtaiDevices />
+        <ArtaiDevices onlineOnly />
         <LocalEnvironmentList
           environments={connectedEnvironments}
           expandedId={expandedId}

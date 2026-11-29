@@ -348,7 +348,7 @@ export async function platformStatus() {
     signedIn: true,
     devices: devices
       .filter((item) => item.id !== deviceId)
-      .map((item) => ({ ...item, online: item.online ?? true }))
+      .map((item) => ({ ...item, online: item.online === undefined || item.online === true }))
       .sort((a, b) => a.name.localeCompare(b.name)),
   };
 }

@@ -1,7 +1,8 @@
 import Constants from "expo-constants";
 import { Image } from "expo-image";
 import { msg, T, useMessages } from "gt-react-native";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
+import { MOBILE_APP_DISPLAY_NAME } from "../lib/mobileBranding";
 
 import { AppText as Text } from "./ui/AppText";
 import { T3_CODE_BRAND_MARK_SOURCE } from "./brandAssets";
@@ -33,12 +34,16 @@ export function BrandMark(props: { readonly compact?: boolean; readonly stageLab
       />
       <View className="gap-1">
         <View className="flex-row items-center gap-2">
-          <Text className="text-lg font-t3-bold tracking-[-0.4px] text-foreground">T3 Code</Text>
-          <View className="rounded-full bg-subtle px-2 py-1">
-            <Text className="text-3xs font-t3-bold tracking-[1.1px] uppercase text-foreground-muted">
-              {stageLabel}
-            </Text>
-          </View>
+          <Text className="text-lg font-t3-bold tracking-[-0.4px] text-foreground">
+            {Platform.OS === "android" ? MOBILE_APP_DISPLAY_NAME : "T3 Code"}
+          </Text>
+          {Platform.OS !== "android" && (
+            <View className="rounded-full bg-subtle px-2 py-1">
+              <Text className="text-3xs font-t3-bold tracking-[1.1px] uppercase text-foreground-muted">
+                {stageLabel}
+              </Text>
+            </View>
+          )}
         </View>
         {!compact ? (
           <Text className="text-xs font-medium text-foreground-muted">

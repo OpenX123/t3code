@@ -132,7 +132,10 @@ function ConfiguredSettingsRouteScreen() {
           disabled: !isLoaded,
           onPress: () => navigation.navigate("SettingsAuth"),
         },
-        environmentsRow(gt("Environments"), Object.keys(savedConnectionsById).length),
+        environmentsRow(
+          Platform.OS === "android" ? gt("设备互联") : gt("Environments"),
+          Object.keys(savedConnectionsById).length,
+        ),
         {
           id: "SettingsNotifications",
           icon: "bell.badge",
@@ -149,7 +152,12 @@ function LocalSettingsRouteScreen() {
   const { savedConnectionsById } = useSavedRemoteConnections();
   return (
     <SettingsList
-      connections={[environmentsRow(gt("Environments"), Object.keys(savedConnectionsById).length)]}
+      connections={[
+        environmentsRow(
+          Platform.OS === "android" ? gt("设备互联") : gt("Environments"),
+          Object.keys(savedConnectionsById).length,
+        ),
+      ]}
     />
   );
 }
@@ -181,8 +189,17 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
   const indexSections = useSettingsIndexSections();
   const sections = filterSettingsSections(
     [
+      ...(Platform.OS === "android"
+        ? [{ rows: props.connections.filter((row) => row.target === "SettingsEnvironments") }]
+        : []),
       { rows: overflowRows },
-      { title: gt("Connections"), rows: props.connections },
+      {
+        title: gt("Connections"),
+        rows:
+          Platform.OS === "android"
+            ? props.connections.filter((row) => row.target !== "SettingsEnvironments")
+            : props.connections,
+      },
       ...indexSections,
     ],
     query,
