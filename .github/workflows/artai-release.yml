@@ -62,7 +62,8 @@ jobs:
           "$signer" sign --ks "$RUNNER_TEMP/release.p12" --ks-key-alias artai \
             --ks-pass env:SIGNING_PASSWORD --key-pass env:SIGNING_PASSWORD --out "$apk" app/build/outputs/apk/release/app-release.apk
           "$signer" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/apk-signing.txt"
-          grep -Fx 'Signer #1 certificate SHA-256 digest: 02bff3724dc1a0a885ef7a3463ae4ce4a842fce63ef0b4381259fd29f8f8b9cf' "$RUNNER_TEMP/apk-signing.txt"
+          fingerprints=$(sed -n 's/^.*certificate SHA-256 digest: //p' "$RUNNER_TEMP/apk-signing.txt" | sort -u)
+          test "$fingerprints" = '02bff3724dc1a0a885ef7a3463ae4ce4a842fce63ef0b4381259fd29f8f8b9cf'
         env:
           SIGNING_STORE: ${{ secrets.ARTAI_ANDROID_STORE }}
           SIGNING_PASSWORD: ${{ secrets.ARTAI_ANDROID_PASSWORD }}
