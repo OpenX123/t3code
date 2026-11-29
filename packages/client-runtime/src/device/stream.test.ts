@@ -578,6 +578,41 @@ describe("shared device stream readiness and recovery", () => {
     client.stop();
   });
 
+  it("decodes the first Android keyframe on a static screen without waiting for a second IDR", async () => {
+    const { client, sockets, sps, decoders, events, decodedFrame } = recoveryFixture("android");
+    client.start();
+    await vi.advanceTimersByTimeAsync(0);
+    const ws = sockets[0]!;
+    ws.onopen?.();
+    ws.onmessage?.({ data: sps });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(decoders[0]!.decode).toHaveBeenCalledOnce();
+    expect(ws.send).not.toHaveBeenCalled();
+    decodedFrame();
+    await vi.advanceTimersByTimeAsync(16_000);
+    expect(events.onStatus).toHaveBeenLastCalledWith("streaming", undefined);
+    client.stop();
+  });
+
+  it("resynchronizes after rendering the bootstrap IDR if frames arrived during configuration", async () => {
+    const { client, sockets, sps, decoders } = recoveryFixture("android");
+    const delta = Uint8Array.of(0, 0, 1, 0x41, 0).buffer;
+    client.start();
+    await vi.advanceTimersByTimeAsync(0);
+    const ws = sockets[0]!;
+    ws.onmessage?.({ data: sps });
+    ws.onmessage?.({ data: delta });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(decoders[0]!.decode).toHaveBeenCalledOnce();
+    expect(ws.send).toHaveBeenCalledWith(JSON.stringify({ type: "reset-video", ack: false }));
+    ws.onmessage?.({ data: delta });
+    expect(decoders[0]!.decode).toHaveBeenCalledOnce();
+    ws.onmessage?.({ data: sps });
+    ws.onmessage?.({ data: delta });
+    expect(decoders[0]!.decode).toHaveBeenCalledTimes(3);
+    client.stop();
+  });
+
   it("discards decoder support results and output from a previous Android socket", async () => {
     const { client, sockets, sps, events, Decoder, decoders, decodedFrame, drawImage } =
       recoveryFixture("android");

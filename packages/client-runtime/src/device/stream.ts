@@ -1286,6 +1286,7 @@ export function createDeviceStreamClient(
     const ws = new WebSocket(
       wsUrl(`/ws?device=${device}&${inputOnly ? "video=0" : "frame-meta=1"}`),
     );
+    let skippedDuringConfiguration = false;
     ws.binaryType = "arraybuffer";
     socket = ws;
     ws.onopen = () => {
@@ -1307,6 +1308,10 @@ export function createDeviceStreamClient(
         return;
       }
       if (!(event.data instanceof ArrayBuffer)) return;
+      if (configuring) {
+        skippedDuringConfiguration = true;
+        return;
+      }
       const packet = parseSemuPacket(event.data);
       const needsScan =
         packet.isKey === null ||
@@ -1314,7 +1319,7 @@ export function createDeviceStreamClient(
       const scanned = needsScan ? scanAccessUnit(packet.data) : null;
       const isKey = packet.isKey ?? scanned?.isKey ?? false;
       if (scanned?.sps && (!videoDecoder || videoDecoder.state !== "configured")) {
-        if (configuring) return;
+        skippedDuringConfiguration = false;
         configuring = true;
         const epoch = decoderEpoch;
         const isCurrent = () => !stopped && socket === ws;
@@ -1323,7 +1328,13 @@ export function createDeviceStreamClient(
             if (!isCurrent() || epoch !== decoderEpoch) return;
             configuring = false;
             awaitingKeyframe = true;
-            if (configured) requestKeyframe();
+            if (!configured) return;
+            // 静止的模拟器可能只发一次 IDR，初始化解码器的这帧也需要显示。
+            if (isKey) decode(true, packet.data, packet.timestamp);
+            if (!isKey || skippedDuringConfiguration) {
+              awaitingKeyframe = true;
+              requestKeyframe();
+            }
           },
         );
         return;
