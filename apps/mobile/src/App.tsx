@@ -1,3 +1,4 @@
+import { useArtaiSessionRestore } from "./features/connection/ArtaiDevices";
 import { installPermissionUpdateNotice } from "./features/connection/permissionUpdateNotice";
 import { installComposerAttachmentUploads } from "./state/composer-attachment-uploads";
 import { installThreadOutboxDelivery } from "./state/threadOutboxDelivery";
@@ -273,6 +274,7 @@ function QuickActionsLanguage() {
 }
 
 export default function App() {
+  useArtaiSessionRestore();
   return (
     <RegistryContext.Provider value={appAtomRegistry}>
       <CloudAuthProvider>

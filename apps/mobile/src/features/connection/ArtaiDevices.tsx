@@ -2,12 +2,16 @@ import { AuthRequest, exchangeCodeAsync, refreshAsync } from "expo-auth-session"
 import { requireOptionalNativeModule } from "expo";
 import * as SecureStore from "expo-secure-store";
 import { useEffect, useState } from "react";
-import { Button, Text, View } from "react-native";
+import { AppState, Button, Text, View } from "react-native";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { appAtomRegistry } from "../../state/atom-registry";
+import { removeArtaiRoutes } from "../../connection/catalog";
 import { useConnectionController } from "./useConnectionController";
 
 const native = requireOptionalNativeModule<{
   pair(token: string, id: string): Promise<string>;
   refresh(token: string): Promise<void>;
+  stopRoutes(): Promise<number[]>;
   disconnect(): Promise<void>;
 }>("ArtaiConnect");
 const base = "https://sso.artai.top/realms/t3/protocol/openid-connect";
@@ -18,8 +22,8 @@ const key = "artai.refresh";
 let access = "";
 let expiry = 0;
 let refreshing: Promise<string> | undefined;
-let timer: ReturnType<typeof setTimeout> | undefined;
 let generation = 0;
+let clearing = false;
 async function save(
   tokens: { accessToken: string; refreshToken?: string; expiresIn?: number },
   current: number,
@@ -27,26 +31,39 @@ async function save(
   if (current !== generation) throw new Error("登录已取消");
   if (tokens.refreshToken) await SecureStore.setItemAsync(key, tokens.refreshToken);
   if (current !== generation) throw new Error("登录已取消");
+  await native?.refresh(tokens.accessToken);
+  if (current !== generation) throw new Error("登录已取消");
   access = tokens.accessToken;
   expiry = Date.now() + (tokens.expiresIn ?? 60) * 1000;
-  await native?.refresh(access);
-  clearTimeout(timer);
-  timer = setTimeout(
-    () => {
-      void token().catch(() => {});
-    },
-    Math.max(1000, expiry - Date.now() - 30000),
-  );
   return access;
 }
 async function token() {
-  if (access && Date.now() < expiry - 30000) return access;
+  if (clearing) return "";
+  if (access && Date.now() < expiry - 30000) {
+    await native?.refresh(access);
+    return access;
+  }
   if (!refreshing) {
     const current = generation;
     refreshing = (async () => {
       const refreshToken = await SecureStore.getItemAsync(key);
       if (!refreshToken) return "";
-      return save(await refreshAsync({ clientId, refreshToken }, discovery), current);
+      try {
+        return await save(await refreshAsync({ clientId, refreshToken }, discovery), current);
+      } catch (error) {
+        if (
+          current === generation &&
+          error instanceof Error &&
+          "code" in error &&
+          error.code === "invalid_grant"
+        ) {
+          generation++;
+          access = "";
+          await clearLocalSession();
+          return "";
+        }
+        throw error;
+      }
     })().finally(() => {
       refreshing = undefined;
     });
@@ -76,20 +93,53 @@ async function login() {
     current,
   );
 }
-async function logout() {
-  generation++;
-  clearTimeout(timer);
-  const refreshToken = await SecureStore.getItemAsync(key);
+async function clearLocalSession() {
   access = "";
   expiry = 0;
+  const ports = await native?.stopRoutes();
+  if (ports?.length) {
+    const result = await runAtomCommand(appAtomRegistry, removeArtaiRoutes, ports);
+    if (result._tag !== "Success") throw new Error("未能清除设备连接");
+  }
   await native?.disconnect();
   await SecureStore.deleteItemAsync(key);
-  if (refreshToken)
-    await fetch(base + "/logout", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ client_id: clientId, refresh_token: refreshToken }).toString(),
+}
+
+async function logout() {
+  generation++;
+  clearing = true;
+  try {
+    await refreshing?.catch(() => {});
+    const refreshToken = await SecureStore.getItemAsync(key);
+    await clearLocalSession();
+    if (refreshToken)
+      await fetch(base + "/logout", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ client_id: clientId, refresh_token: refreshToken }).toString(),
+      }).catch(() => {});
+  } finally {
+    clearing = false;
+  }
+}
+export function useArtaiSessionRestore() {
+  useEffect(() => {
+    if (!native) return;
+    const restore = () => {
+      void token().catch(() => {});
+    };
+    restore();
+    const timer = setInterval(() => {
+      if (AppState.currentState === "active") restore();
+    }, 15000);
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") restore();
     });
+    return () => {
+      clearInterval(timer);
+      subscription.remove();
+    };
+  }, []);
 }
 type Device = { id: string; name: string; online: boolean };
 export function ArtaiDevices() {

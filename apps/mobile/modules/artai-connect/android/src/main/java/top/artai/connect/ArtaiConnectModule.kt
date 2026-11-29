@@ -1,21 +1,30 @@
 package top.artai.connect
 
+import android.content.Context
+import android.util.Base64
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.File
+import java.net.URI
 import org.json.JSONObject
 
 class ArtaiConnectModule : Module() {
   private var process: Process? = null
   private var writer: java.io.BufferedWriter? = null
   private var reader: java.io.BufferedReader? = null
+  private var owner = ""
+  private var activeToken = ""
+  private val context get() = checkNotNull(appContext.reactContext)
+  private val preferences get() = context.getSharedPreferences("artai-device-routes", Context.MODE_PRIVATE)
 
   @Synchronized private fun close() {
-    writer?.close()
     process?.destroy()
+    runCatching { writer?.close() }
+    runCatching { reader?.close() }
     process = null
     writer = null
     reader = null
+    activeToken = ""
   }
 
   private fun send(command: JSONObject) {
@@ -25,33 +34,72 @@ class ArtaiConnectModule : Module() {
     out.flush()
   }
 
+  private fun routes() = JSONObject(preferences.getString(owner, "{}") ?: "{}")
+
+  @Synchronized private fun connect(token: String, pairing: Boolean) {
+    val claims = Base64.decode(token.split('.')[1], Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+    val account = JSONObject(String(claims, Charsets.UTF_8)).getString("sub")
+    require(account.isNotBlank())
+    if (owner != account) {
+      close()
+      owner = account
+    }
+    if (process?.isAlive == true) {
+      if (token != activeToken) send(JSONObject().put("op", "refresh").put("token", token))
+    } else {
+      val saved = routes()
+      if (!pairing && saved.length() == 0) return
+      close()
+      val binary = File(context.applicationInfo.nativeLibraryDir, "libartai_connect.so")
+      val child = ProcessBuilder(binary.absolutePath, "mobile").start()
+      process = child
+      writer = child.outputStream.bufferedWriter()
+      reader = child.inputStream.bufferedReader()
+      send(JSONObject().put("token", token).put("routes", saved))
+    }
+    activeToken = token
+  }
+
   @Synchronized private fun pair(token: String, id: String): String {
     try {
-      if (process?.isAlive != true) {
-        val directory = checkNotNull(appContext.reactContext).applicationInfo.nativeLibraryDir
-        val child = ProcessBuilder(File(directory, "libartai_connect.so").absolutePath, "mobile").start()
-        process = child
-        writer = child.outputStream.bufferedWriter()
-        reader = child.inputStream.bufferedReader()
-        send(JSONObject().put("token", token))
-      } else {
-        send(JSONObject().put("op", "refresh").put("token", token))
-      }
+      connect(token, true)
       send(JSONObject().put("op", "pair").put("id", id))
-      val event = JSONObject(checkNotNull(reader?.readLine()))
+      var event = JSONObject(checkNotNull(reader?.readLine()))
+      while (event.optString("op") == "route-unavailable") {
+        event = JSONObject(checkNotNull(reader?.readLine()))
+      }
       check(event.optString("op") == "paired" && event.optString("id") == id)
-      return event.getString("url")
+      val url = event.getString("url")
+      val port = URI(url).port
+      require(port in 1024..65535)
+      check(preferences.edit().putString(owner, routes().put(id, port).toString()).commit())
+      return url
     } catch (e: Exception) {
       close()
       throw e
     }
   }
 
+  @Synchronized private fun stopRoutes(): List<Int> {
+    close()
+    return preferences.all.values.filterIsInstance<String>().flatMap { raw ->
+      val saved = JSONObject(raw)
+      saved.keys().asSequence().map { saved.getInt(it) }.toList()
+    }.distinct()
+  }
+
+  @Synchronized private fun disconnect() {
+    close()
+    check(preferences.edit().clear().commit())
+    owner = ""
+  }
+
   override fun definition() = ModuleDefinition {
     Name("ArtaiConnect")
     AsyncFunction("pair") { token: String, id: String -> pair(token, id) }
-    AsyncFunction("refresh") { token: String -> synchronized(this@ArtaiConnectModule) { if (process?.isAlive == true) send(JSONObject().put("op", "refresh").put("token", token)) } }
-    AsyncFunction("disconnect") { close() }
+    AsyncFunction("refresh") { token: String -> connect(token, false) }
+    AsyncFunction("stopRoutes") { stopRoutes() }
+    AsyncFunction("disconnect") { disconnect() }
     OnDestroy { close() }
   }
 }
