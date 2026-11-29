@@ -2,7 +2,7 @@ if (
   require("node:fs").existsSync(
     require("node:path").join(
       process.resourcesPath,
-      process.platform === "win32" ? "platform-connect.exe" : "platform-connect",
+      require("node:os").platform() === "win32" ? "platform-connect.exe" : "platform-connect",
     ),
   )
 ) {

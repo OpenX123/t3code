@@ -1,9 +1,9 @@
 // @effect-diagnostics nodeBuiltinImport:off 测试使用真实临时文件和 Node 管道模拟原生凭据及子进程。
-import { EventEmitter } from "node:events";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { PassThrough } from "node:stream";
+import * as NodeEvents from "node:events";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeStream from "node:stream";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 const mocks = vi.hoisted(() => ({ home: "", dialog: vi.fn(), spawn: vi.fn() }));
@@ -24,26 +24,28 @@ vi.mock("node:child_process", async (original) => ({
 
 const resources = Object.getOwnPropertyDescriptor(process, "resourcesPath");
 const mockHelper = () =>
-  Object.assign(new EventEmitter(), {
-    stdin: new PassThrough(),
-    stdout: new PassThrough(),
-    stderr: new PassThrough(),
+  Object.assign(new NodeEvents.EventEmitter(), {
+    stdin: new NodeStream.PassThrough(),
+    stdout: new NodeStream.PassThrough(),
+    stderr: new NodeStream.PassThrough(),
   });
 const tokenResponse = () =>
   Response.json({ refresh_token: "renewed", access_token: "access", expires_in: 600 });
-const config = { backend: new URL("http://127.0.0.1:1234"), open: vi.fn(), bearer: vi.fn() };
-const file = () => join(mocks.home, "platform-connect.bin");
+const config = {
+  platform: "linux" as const,
+  backend: new URL("http://127.0.0.1:1234"),
+  open: vi.fn(),
+  bearer: vi.fn(),
+};
+const file = () => NodePath.join(mocks.home, "platform-connect.bin");
 
 beforeEach(() => {
   vi.resetModules();
   vi.useFakeTimers();
-  mocks.home = mkdtempSync(join(tmpdir(), "t3-platform-test-"));
+  mocks.home = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-platform-test-"));
   Object.defineProperty(process, "resourcesPath", { configurable: true, value: mocks.home });
-  writeFileSync(
-    join(mocks.home, process.platform === "win32" ? "platform-connect.exe" : "platform-connect"),
-    "",
-  );
-  writeFileSync(file(), JSON.stringify({ id: "stable-id", refresh: "initial", routes: {} }));
+  NodeFS.writeFileSync(NodePath.join(mocks.home, "platform-connect"), "");
+  NodeFS.writeFileSync(file(), JSON.stringify({ id: "stable-id", refresh: "initial", routes: {} }));
   mocks.spawn.mockReset().mockImplementation(mockHelper);
   mocks.dialog.mockReset().mockResolvedValue({ response: 1 });
 });
@@ -51,7 +53,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
-  rmSync(mocks.home, { recursive: true, force: true });
+  NodeFS.rmSync(mocks.home, { recursive: true, force: true });
   if (resources) Object.defineProperty(process, "resourcesPath", resources);
   else Reflect.deleteProperty(process, "resourcesPath");
 });
@@ -72,8 +74,10 @@ it("退出时立即清除本地凭据，迟到的续期不能恢复旧会话", a
   await platform.logoutPlatformAccount();
   finish(tokenResponse());
   await vi.advanceTimersByTimeAsync(60_000);
-  expect(existsSync(file())).toBe(false);
-  expect(readFileSync(join(mocks.home, "platform-device-id"), "utf8")).toBe("stable-id");
+  expect(NodeFS.existsSync(file())).toBe(false);
+  expect(NodeFS.readFileSync(NodePath.join(mocks.home, "platform-device-id"), "utf8")).toBe(
+    "stable-id",
+  );
   expect(mocks.spawn).not.toHaveBeenCalled();
   expect(fetcher).toHaveBeenCalledTimes(2);
   expect(mocks.dialog.mock.calls[0]?.[0].message).toContain("未确认撤销");
@@ -131,7 +135,7 @@ it("暂时无法刷新时在令牌有效期内维持已有隧道", async () => {
   const proc = mocks.spawn.mock.results[0]!.value;
   await vi.advanceTimersByTimeAsync(555_000);
   expect(proc.stdin.writableEnded).toBe(false);
-  expect(existsSync(file())).toBe(true);
+  expect(NodeFS.existsSync(file())).toBe(true);
   await vi.advanceTimersByTimeAsync(30_000);
   expect(mocks.spawn).toHaveBeenCalledTimes(1);
   expect(fetcher).toHaveBeenCalledTimes(3);

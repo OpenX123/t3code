@@ -300,6 +300,7 @@ const startLocalBackend = Effect.gen(function* () {
   const webLinks = yield* DesktopWebLinks.DesktopWebLinks;
   const runPlatformAction = Effect.runPromiseWith(yield* Effect.context<never>());
   setupPlatformConnect({
+    platform: environment.platform,
     backend: backendConfig.httpBaseUrl,
     bearer: () => runPlatformAction(localAuth.getBearerToken),
     open: (url) => runPlatformAction(webLinks.receive(url)),

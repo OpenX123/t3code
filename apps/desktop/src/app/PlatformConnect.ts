@@ -1,12 +1,12 @@
 // @effect-diagnostics nodeBuiltinImport:off globalFetch:off globalTimers:off -- Electron 主进程的原生适配层负责回调端口、钥匙串和子进程生命周期。
 import { app, dialog, shell, safeStorage } from "electron";
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { createServer } from "node:http";
-import { existsSync, readFileSync, renameSync, writeFileSync, rmSync } from "node:fs";
-import { hostname } from "node:os";
-import { join } from "node:path";
-import { createInterface } from "node:readline";
+import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
+import * as NodeHttp from "node:http";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeReadline from "node:readline";
 import { buildConnectClerkAuthorizeUrl } from "@t3tools/shared/connectAuth";
 import { buildPairingAppLink } from "@t3tools/shared/remote";
 
@@ -15,9 +15,14 @@ const issuer = "https://sso.artai.top/realms/t3/protocol/openid-connect";
 const callback = "http://127.0.0.1:34338/callback";
 const clientId = "t3-desktop";
 type Tokens = { access_token: string; refresh_token: string; expires_in: number };
-type Config = { backend: URL; bearer: () => Promise<string>; open: (url: string) => Promise<void> };
+type Config = {
+  platform: NodeJS.Platform;
+  backend: URL;
+  bearer: () => Promise<string>;
+  open: (url: string) => Promise<void>;
+};
 let config: Config | undefined;
-let child: ChildProcessWithoutNullStreams | undefined;
+let child: NodeChildProcess.ChildProcessWithoutNullStreams | undefined;
 let retry: NodeJS.Timeout | undefined;
 let access = "";
 let routes: Record<string, number> = {};
@@ -30,16 +35,16 @@ let restartDelay = 1000;
 let deviceId = "";
 let accessExpiresAt = 0;
 const expiredSession = new Error("登录已失效，请重新登录。");
-const helper = () =>
-  join(
+const helper = (platform: NodeJS.Platform) =>
+  NodePath.join(
     process.resourcesPath,
-    process.platform === "win32" ? "platform-connect.exe" : "platform-connect",
+    platform === "win32" ? "platform-connect.exe" : "platform-connect",
   );
-const credentials = () => join(app.getPath("userData"), "platform-connect.bin");
+const credentials = () => NodePath.join(app.getPath("userData"), "platform-connect.bin");
 const notify = (message: string) =>
   dialog.showMessageBox({ type: "info", title: "设备互联", message });
 function saved(): { id: string; refresh: string; routes?: Record<string, number> } {
-  return JSON.parse(safeStorage.decryptString(readFileSync(credentials())));
+  return JSON.parse(safeStorage.decryptString(NodeFS.readFileSync(credentials())));
 }
 async function exchange(params: Record<string, string>): Promise<Tokens> {
   const res = await fetch(issuer + "/token", {
@@ -57,17 +62,17 @@ async function exchange(params: Record<string, string>): Promise<Tokens> {
   return (await res.json()) as Tokens;
 }
 async function login(): Promise<Tokens> {
-  const state = randomBytes(32).toString("base64url");
-  const verifier = randomBytes(48).toString("base64url");
+  const state = NodeCrypto.randomBytes(32).toString("base64url");
+  const verifier = NodeCrypto.randomBytes(48).toString("base64url");
   const authUrl = buildConnectClerkAuthorizeUrl({
     authorizationEndpoint: issuer + "/auth",
     clientId,
     redirectUri: callback,
     scopes: ["openid", "profile", "offline_access"],
     state,
-    challenge: createHash("sha256").update(verifier).digest("base64url"),
+    challenge: NodeCrypto.createHash("sha256").update(verifier).digest("base64url"),
   });
-  const server = createServer();
+  const server = NodeHttp.createServer();
   const attempt = new AbortController();
   loginAttempt = attempt;
   try {
@@ -131,7 +136,9 @@ function send(data: object) {
 function startHelper() {
   if (!config || !deviceId || !access || child || restart) return;
   const current = config;
-  const proc = spawn(helper(), ["desktop"], { stdio: ["pipe", "pipe", "pipe"] });
+  const proc = NodeChildProcess.spawn(helper(config.platform), ["desktop"], {
+    stdio: ["pipe", "pipe", "pipe"],
+  });
   child = proc;
   proc.stdin.on("error", () => {});
   proc.stderr.resume();
@@ -149,11 +156,11 @@ function startHelper() {
   send({
     id: deviceId,
     routes,
-    name: hostname(),
+    name: NodeOS.hostname(),
     token: access,
     backend: "127.0.0.1:" + current.backend.port,
   });
-  createInterface({ input: proc.stdout }).on("line", async (line) => {
+  NodeReadline.createInterface({ input: proc.stdout }).on("line", async (line) => {
     try {
       if (child !== proc) return;
       const msg = JSON.parse(line);
@@ -177,12 +184,12 @@ function startHelper() {
       } else if (msg.op === "paired") {
         routes[msg.id] = Number(new URL(msg.url).port);
         const store = credentials();
-        writeFileSync(
+        NodeFS.writeFileSync(
           store + ".tmp",
           safeStorage.encryptString(JSON.stringify({ ...saved(), routes })),
           { mode: 0o600 },
         );
-        renameSync(store + ".tmp", store);
+        NodeFS.renameSync(store + ".tmp", store);
         await current.open(buildPairingAppLink(msg.url));
       } else if (msg.op === "route-unavailable") {
         await notify("原设备的本机端口不可用，请在在线设备中重新选择该电脑。");
@@ -196,22 +203,22 @@ function startHelper() {
 }
 
 function installationId(previous?: string) {
-  const file = join(app.getPath("userData"), "platform-device-id");
-  if (existsSync(file)) return readFileSync(file, "utf8");
-  const id = previous ?? randomUUID();
-  writeFileSync(file, id, { mode: 0o600, flag: "wx" });
+  const file = NodePath.join(app.getPath("userData"), "platform-device-id");
+  if (NodeFS.existsSync(file)) return NodeFS.readFileSync(file, "utf8");
+  const id = previous ?? NodeCrypto.randomUUID();
+  NodeFS.writeFileSync(file, id, { mode: 0o600, flag: "wx" });
   return id;
 }
 
 function activate(tokens: Tokens, id: string) {
   if (!safeStorage.isEncryptionAvailable()) throw new Error("系统钥匙串不可用");
   const file = credentials();
-  writeFileSync(
+  NodeFS.writeFileSync(
     file + ".tmp",
     safeStorage.encryptString(JSON.stringify({ id, refresh: tokens.refresh_token, routes })),
     { mode: 0o600 },
   );
-  renameSync(file + ".tmp", file);
+  NodeFS.renameSync(file + ".tmp", file);
   deviceId = id;
   access = tokens.access_token;
   accessExpiresAt = performance.now() + tokens.expires_in * 1000;
@@ -231,7 +238,7 @@ function restoreInBackground() {
 
 function restore(): Promise<void> {
   if (restoring) return restoring;
-  if (!existsSync(credentials())) return Promise.resolve();
+  if (!NodeFS.existsSync(credentials())) return Promise.resolve();
   const current = generation;
   const pending = (async () => {
     try {
@@ -248,7 +255,7 @@ function restore(): Promise<void> {
       if (generation !== current) return;
       if (err === expiredSession) {
         stop();
-        rmSync(credentials(), { force: true });
+        NodeFS.rmSync(credentials(), { force: true });
         return;
       }
       if (performance.now() >= accessExpiresAt) stop();
@@ -274,11 +281,11 @@ export async function logoutPlatformAccount() {
   try {
     let refresh: string | undefined;
     try {
-      if (existsSync(credentials())) refresh = saved().refresh;
+      if (NodeFS.existsSync(credentials())) refresh = saved().refresh;
     } finally {
       invalidate();
       routes = {};
-      rmSync(credentials(), { force: true });
+      NodeFS.rmSync(credentials(), { force: true });
     }
     if (refresh) {
       const res = await fetch(issuer + "/logout", {
@@ -297,7 +304,7 @@ export async function logoutPlatformAccount() {
   }
 }
 export function setupPlatformConnect(input: Config) {
-  if (!process.resourcesPath || !existsSync(helper())) return;
+  if (!process.resourcesPath || !NodeFS.existsSync(helper(input.platform))) return;
   config = input;
   app.once("before-quit", invalidate);
   restoreInBackground();
