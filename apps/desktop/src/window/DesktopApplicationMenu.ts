@@ -1,4 +1,4 @@
-import { showPlatformDevices } from "../app/PlatformConnect.ts";
+import { logoutPlatformAccount, showPlatformDevices } from "../app/PlatformConnect.ts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -419,7 +419,10 @@ export const make = Effect.gen(function* () {
       },
       {
         label: "设备互联",
-        submenu: [{ label: "登录与在线设备", click: () => void showPlatformDevices() }],
+        submenu: [
+          { label: "登录与在线设备", click: () => void showPlatformDevices() },
+          { label: "退出设备互联账号", click: () => void logoutPlatformAccount() },
+        ],
       },
       {
         role: "help",

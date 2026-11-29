@@ -22,6 +22,14 @@ let retry: NodeJS.Timeout | undefined;
 let access = "";
 let routes: Record<string, number> = {};
 let busy = false;
+let loginAttempt: AbortController | undefined;
+let generation = 0;
+let restoring: Promise<void> | undefined;
+let restart: NodeJS.Timeout | undefined;
+let restartDelay = 1000;
+let deviceId = "";
+let accessExpiresAt = 0;
+const expiredSession = new Error("登录已失效，请重新登录。");
 const helper = () =>
   join(
     process.resourcesPath,
@@ -39,7 +47,13 @@ async function exchange(params: Record<string, string>): Promise<Tokens> {
     body: new URLSearchParams({ ...params, client_id: clientId }),
     signal: AbortSignal.timeout(15000),
   });
-  if (!res.ok) throw new Error("登录已失效，请重新登录。");
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    if (res.status === 400 && body?.error === "invalid_grant") {
+      throw expiredSession;
+    }
+    throw new Error("暂时无法连接账号服务，请稍后重试。");
+  }
   return (await res.json()) as Tokens;
 }
 async function login(): Promise<Tokens> {
@@ -54,10 +68,15 @@ async function login(): Promise<Tokens> {
     challenge: createHash("sha256").update(verifier).digest("base64url"),
   });
   const server = createServer();
+  const attempt = new AbortController();
+  loginAttempt = attempt;
   try {
     const code = await new Promise<string>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error("登录超时")), 180000);
       server.on("close", () => clearTimeout(timer));
+      attempt.signal.addEventListener("abort", () => reject(new Error("本次登录已取消。")), {
+        once: true,
+      });
       server.once("error", reject);
       server.on("request", (req, res) => {
         const url = new URL(req.url ?? "/", callback);
@@ -88,54 +107,59 @@ async function login(): Promise<Tokens> {
       code_verifier: verifier,
     });
   } finally {
+    if (loginAttempt === attempt) loginAttempt = undefined;
     server.close();
   }
 }
 function stop() {
   clearTimeout(retry);
   retry = undefined;
+  clearTimeout(restart);
+  restart = undefined;
+  restartDelay = 1000;
   child?.stdin.end();
   child = undefined;
   access = "";
+  accessExpiresAt = 0;
+  deviceId = "";
 }
 function send(data: object) {
-  if (child?.stdin.writable) child.stdin.write(JSON.stringify(data) + "\n");
+  if (!child?.stdin.writable) return false;
+  child.stdin.write(JSON.stringify(data) + "\n");
+  return true;
 }
-async function activate(tokens: Tokens, id: string) {
-  if (!config) throw new Error("本机服务尚未启动");
+function startHelper() {
+  if (!config || !deviceId || !access || child || restart) return;
   const current = config;
-  if (!safeStorage.isEncryptionAvailable()) throw new Error("系统钥匙串不可用");
-  const file = credentials();
-  writeFileSync(
-    file + ".tmp",
-    safeStorage.encryptString(JSON.stringify({ id, refresh: tokens.refresh_token, routes })),
-    { mode: 0o600 },
-  );
-  renameSync(file + ".tmp", file);
-  access = tokens.access_token;
-  if (child) {
-    send({ op: "refresh", token: access });
-  } else {
-    const proc = spawn(helper(), ["desktop"], { stdio: ["pipe", "pipe", "pipe"] });
-    child = proc;
-    proc.stdin.on("error", () => {});
-    proc.stderr.resume();
-    proc.on("error", () => void notify("设备连接组件启动失败"));
-    proc.on("exit", () => {
-      if (child === proc) child = undefined;
-    });
-    send({
-      id,
-      routes,
-      name: hostname(),
-      token: access,
-      backend: "127.0.0.1:" + current.backend.port,
-    });
-    createInterface({ input: proc.stdout }).on("line", async (line) => {
-      try {
-        if (child !== proc) return;
-        const msg = JSON.parse(line);
-        if (msg.op === "mint") {
+  const proc = spawn(helper(), ["desktop"], { stdio: ["pipe", "pipe", "pipe"] });
+  child = proc;
+  proc.stdin.on("error", () => {});
+  proc.stderr.resume();
+  const disconnected = () => {
+    if (child !== proc) return;
+    child = undefined;
+    restart = setTimeout(() => {
+      restart = undefined;
+      startHelper();
+    }, restartDelay);
+    restartDelay = Math.min(restartDelay * 2, 30000);
+  };
+  proc.once("error", disconnected);
+  proc.once("exit", disconnected);
+  send({
+    id: deviceId,
+    routes,
+    name: hostname(),
+    token: access,
+    backend: "127.0.0.1:" + current.backend.port,
+  });
+  createInterface({ input: proc.stdout }).on("line", async (line) => {
+    try {
+      if (child !== proc) return;
+      const msg = JSON.parse(line);
+      if (msg.op === "mint") {
+        let credential = "";
+        try {
           const res = await fetch(new URL("/api/auth/pairing-token", current.backend), {
             method: "POST",
             headers: {
@@ -146,56 +170,151 @@ async function activate(tokens: Tokens, id: string) {
             signal: AbortSignal.timeout(8000),
           });
           if (!res.ok) throw new Error("配对凭证申请失败");
-          send({ op: "minted", credential: (await res.json()).credential });
-        } else if (msg.op === "paired") {
-          routes[msg.id] = Number(new URL(msg.url).port);
-          const store = credentials();
-          writeFileSync(
-            store + ".tmp",
-            safeStorage.encryptString(JSON.stringify({ ...saved(), routes })),
-            { mode: 0o600 },
-          );
-          renameSync(store + ".tmp", store);
-          await current.open(buildPairingAppLink(msg.url));
-        } else if (msg.op === "error") {
-          await notify("设备配对失败，请重新连接。");
+          credential = (await res.json()).credential;
+        } finally {
+          if (child === proc) send({ op: "minted", req: msg.req, credential });
         }
-      } catch {
-        if (child === proc) send({ op: "minted", credential: "" });
+      } else if (msg.op === "paired") {
+        routes[msg.id] = Number(new URL(msg.url).port);
+        const store = credentials();
+        writeFileSync(
+          store + ".tmp",
+          safeStorage.encryptString(JSON.stringify({ ...saved(), routes })),
+          { mode: 0o600 },
+        );
+        renameSync(store + ".tmp", store);
+        await current.open(buildPairingAppLink(msg.url));
+      } else if (msg.op === "route-unavailable") {
+        await notify("原设备的本机端口不可用，请在在线设备中重新选择该电脑。");
+      } else if (msg.op === "error") {
+        await notify("设备配对失败，请重新连接。");
       }
-    });
+    } catch {
+      if (child === proc) await notify("设备连接请求未完成，请重试。");
+    }
+  });
+}
+
+function installationId(previous?: string) {
+  const file = join(app.getPath("userData"), "platform-device-id");
+  if (existsSync(file)) return readFileSync(file, "utf8");
+  const id = previous ?? randomUUID();
+  writeFileSync(file, id, { mode: 0o600, flag: "wx" });
+  return id;
+}
+
+function activate(tokens: Tokens, id: string) {
+  if (!safeStorage.isEncryptionAvailable()) throw new Error("系统钥匙串不可用");
+  const file = credentials();
+  writeFileSync(
+    file + ".tmp",
+    safeStorage.encryptString(JSON.stringify({ id, refresh: tokens.refresh_token, routes })),
+    { mode: 0o600 },
+  );
+  renameSync(file + ".tmp", file);
+  deviceId = id;
+  access = tokens.access_token;
+  accessExpiresAt = performance.now() + tokens.expires_in * 1000;
+  if (child) {
+    restartDelay = 1000;
+    send({ op: "refresh", token: access });
+  } else {
+    startHelper();
   }
   clearTimeout(retry);
-  retry = setTimeout(() => void restore(), Math.max(5, tokens.expires_in - 45) * 1000);
+  retry = setTimeout(restoreInBackground, Math.max(5, tokens.expires_in - 45) * 1000);
 }
-async function restore() {
-  if (!existsSync(credentials())) return;
+
+function restoreInBackground() {
+  void restore().catch(() => {});
+}
+
+function restore(): Promise<void> {
+  if (restoring) return restoring;
+  if (!existsSync(credentials())) return Promise.resolve();
+  const current = generation;
+  const pending = (async () => {
+    try {
+      const session = saved();
+      installationId(session.id);
+      const tokens = await exchange({
+        grant_type: "refresh_token",
+        refresh_token: session.refresh,
+      });
+      if (generation !== current) return;
+      if (!child) routes = session.routes ?? {};
+      activate(tokens, session.id);
+    } catch (err) {
+      if (generation !== current) return;
+      if (err === expiredSession) {
+        stop();
+        rmSync(credentials(), { force: true });
+        return;
+      }
+      if (performance.now() >= accessExpiresAt) stop();
+      clearTimeout(retry);
+      retry = setTimeout(restoreInBackground, 30000);
+      throw err;
+    }
+  })();
+  restoring = pending.finally(() => {
+    if (generation === current) restoring = undefined;
+  });
+  return restoring;
+}
+
+function invalidate() {
+  generation++;
+  loginAttempt?.abort();
+  restoring = undefined;
+  stop();
+}
+
+export async function logoutPlatformAccount() {
   try {
-    const session = saved();
-    routes = session.routes ?? {};
-    await activate(
-      await exchange({ grant_type: "refresh_token", refresh_token: session.refresh }),
-      session.id,
-    );
+    let refresh: string | undefined;
+    try {
+      if (existsSync(credentials())) refresh = saved().refresh;
+    } finally {
+      invalidate();
+      routes = {};
+      rmSync(credentials(), { force: true });
+    }
+    if (refresh) {
+      const res = await fetch(issuer + "/logout", {
+        method: "POST",
+        body: new URLSearchParams({ client_id: clientId, refresh_token: refresh }),
+        signal: AbortSignal.timeout(10000),
+      }).catch(() => undefined);
+      if (!res?.ok) {
+        await notify("本机已退出，账号服务未确认撤销远端会话。");
+        return;
+      }
+    }
+    await notify("本机已退出设备互联。");
   } catch {
-    stop();
-    retry = setTimeout(() => void restore(), 30000);
+    await notify("退出时遇到错误，请检查本机凭据文件和系统钥匙串。");
   }
 }
 export function setupPlatformConnect(input: Config) {
   if (!process.resourcesPath || !existsSync(helper())) return;
   config = input;
-  app.once("before-quit", stop);
-  void restore();
+  app.once("before-quit", invalidate);
+  restoreInBackground();
 }
 export async function showPlatformDevices() {
   if (busy) return;
+  const current = generation;
   busy = true;
   try {
     if (!config) throw new Error("请先启动本机环境。");
+    if (!access || performance.now() >= accessExpiresAt) await restore();
+    if (generation !== current) return;
     if (!access) {
+      const tokens = await login();
+      if (generation !== current) return;
       routes = {};
-      await activate(await login(), randomUUID());
+      activate(tokens, installationId());
     }
     const res = await fetch(origin + "/connect/devices", {
       headers: { Authorization: "Bearer " + access },
@@ -203,8 +322,9 @@ export async function showPlatformDevices() {
     });
     if (!res.ok) throw new Error("无法获取设备列表，请稍后重试。");
     const list = ((await res.json()) as { id: string; name: string }[]).filter(
-      (d) => d.id !== saved().id,
+      (d) => d.id !== deviceId,
     );
+    if (generation !== current) return;
     const choice = await dialog.showMessageBox({
       title: "设备互联",
       message: list.length ? "选择要连接的电脑" : "当前账号没有其他在线电脑",
@@ -212,19 +332,16 @@ export async function showPlatformDevices() {
       cancelId: list.length + 1,
       defaultId: list.length + 1,
     });
-    if (choice.response < list.length) send({ op: "pair", id: list[choice.response]!.id });
-    else if (choice.response === list.length) {
-      const session = saved();
-      await fetch(issuer + "/logout", {
-        method: "POST",
-        body: new URLSearchParams({ client_id: clientId, refresh_token: session.refresh }),
-        signal: AbortSignal.timeout(10000),
-      });
-      rmSync(credentials(), { force: true });
-      stop();
+    if (generation !== current) return;
+    if (choice.response < list.length) {
+      if (!send({ op: "pair", id: list[choice.response]!.id })) {
+        await notify("设备连接组件正在重连，请稍后再试。");
+      }
+    } else if (choice.response === list.length) {
+      await logoutPlatformAccount();
     }
   } catch (err) {
-    await notify(err instanceof Error ? err.message : "连接失败");
+    if (generation === current) await notify(err instanceof Error ? err.message : "连接失败");
   } finally {
     busy = false;
   }

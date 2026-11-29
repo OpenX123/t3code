@@ -1,0 +1,161 @@
+// @effect-diagnostics nodeBuiltinImport:off 测试使用真实临时文件和 Node 管道模拟原生凭据及子进程。
+import { EventEmitter } from "node:events";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PassThrough } from "node:stream";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+
+const mocks = vi.hoisted(() => ({ home: "", dialog: vi.fn(), spawn: vi.fn() }));
+vi.mock("electron", () => ({
+  app: { once: vi.fn(), getPath: () => mocks.home },
+  dialog: { showMessageBox: mocks.dialog },
+  shell: { openExternal: vi.fn() },
+  safeStorage: {
+    isEncryptionAvailable: () => true,
+    encryptString: (value: string) => Buffer.from(value),
+    decryptString: (value: Buffer) => value.toString(),
+  },
+}));
+vi.mock("node:child_process", async (original) => ({
+  ...(await original<typeof import("node:child_process")>()),
+  spawn: mocks.spawn,
+}));
+
+const resources = Object.getOwnPropertyDescriptor(process, "resourcesPath");
+const mockHelper = () =>
+  Object.assign(new EventEmitter(), {
+    stdin: new PassThrough(),
+    stdout: new PassThrough(),
+    stderr: new PassThrough(),
+  });
+const tokenResponse = () =>
+  Response.json({ refresh_token: "renewed", access_token: "access", expires_in: 600 });
+const config = { backend: new URL("http://127.0.0.1:1234"), open: vi.fn(), bearer: vi.fn() };
+const file = () => join(mocks.home, "platform-connect.bin");
+
+beforeEach(() => {
+  vi.resetModules();
+  vi.useFakeTimers();
+  mocks.home = mkdtempSync(join(tmpdir(), "t3-platform-test-"));
+  Object.defineProperty(process, "resourcesPath", { configurable: true, value: mocks.home });
+  writeFileSync(
+    join(mocks.home, process.platform === "win32" ? "platform-connect.exe" : "platform-connect"),
+    "",
+  );
+  writeFileSync(file(), JSON.stringify({ id: "stable-id", refresh: "initial", routes: {} }));
+  mocks.spawn.mockReset().mockImplementation(mockHelper);
+  mocks.dialog.mockReset().mockResolvedValue({ response: 1 });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  rmSync(mocks.home, { recursive: true, force: true });
+  if (resources) Object.defineProperty(process, "resourcesPath", resources);
+  else Reflect.deleteProperty(process, "resourcesPath");
+});
+
+it("退出时立即清除本地凭据，迟到的续期不能恢复旧会话", async () => {
+  let finish!: (response: Response) => void;
+  const fetcher = vi
+    .fn()
+    .mockReturnValueOnce(
+      new Promise<Response>((resolve) => {
+        finish = resolve;
+      }),
+    )
+    .mockRejectedValueOnce(new Error("offline"));
+  vi.stubGlobal("fetch", fetcher);
+  const platform = await import("./PlatformConnect.ts");
+  platform.setupPlatformConnect(config);
+  await platform.logoutPlatformAccount();
+  finish(tokenResponse());
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(existsSync(file())).toBe(false);
+  expect(readFileSync(join(mocks.home, "platform-device-id"), "utf8")).toBe("stable-id");
+  expect(mocks.spawn).not.toHaveBeenCalled();
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(mocks.dialog.mock.calls[0]?.[0].message).toContain("未确认撤销");
+});
+
+it("组件退出后不等待令牌刷新即可重启，注销会取消重启", async () => {
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(tokenResponse())
+    .mockResolvedValueOnce(new Response(null, { status: 204 }));
+  vi.stubGlobal("fetch", fetcher);
+  const platform = await import("./PlatformConnect.ts");
+  platform.setupPlatformConnect(config);
+  await vi.waitFor(() => expect(mocks.spawn).toHaveBeenCalledTimes(1));
+  mocks.spawn.mock.results[0]!.value.emit("exit", 1);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(mocks.spawn).toHaveBeenCalledTimes(2);
+  mocks.spawn.mock.results[1]!.value.emit("exit", 1);
+  await platform.logoutPlatformAccount();
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(mocks.spawn).toHaveBeenCalledTimes(2);
+});
+
+it("启动时打开菜单会复用在途刷新请求", async () => {
+  let finish!: (res: Response) => void;
+  const fetcher = vi
+    .fn()
+    .mockReturnValueOnce(
+      new Promise<Response>((resolve) => {
+        finish = resolve;
+      }),
+    )
+    .mockResolvedValueOnce(Response.json([]));
+  vi.stubGlobal("fetch", fetcher);
+  const platform = await import("./PlatformConnect.ts");
+  platform.setupPlatformConnect(config);
+  const show = platform.showPlatformDevices();
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  finish(tokenResponse());
+  await show;
+  expect(mocks.spawn).toHaveBeenCalledTimes(1);
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+it("暂时无法刷新时在令牌有效期内维持已有隧道", async () => {
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(tokenResponse())
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce(tokenResponse());
+  vi.stubGlobal("fetch", fetcher);
+  const platform = await import("./PlatformConnect.ts");
+  platform.setupPlatformConnect(config);
+  await vi.waitFor(() => expect(mocks.spawn).toHaveBeenCalledTimes(1));
+  const proc = mocks.spawn.mock.results[0]!.value;
+  await vi.advanceTimersByTimeAsync(555_000);
+  expect(proc.stdin.writableEnded).toBe(false);
+  expect(existsSync(file())).toBe(true);
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(mocks.spawn).toHaveBeenCalledTimes(1);
+  expect(fetcher).toHaveBeenCalledTimes(3);
+});
+
+it("配对凭据按请求编号回传，失败也能准确结束对应请求", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValueOnce(tokenResponse())
+      .mockResolvedValueOnce(Response.json({ credential: "first-grant" }))
+      .mockResolvedValueOnce(new Response(null, { status: 503 })),
+  );
+  const platform = await import("./PlatformConnect.ts");
+  platform.setupPlatformConnect(config);
+  await vi.waitFor(() => expect(mocks.spawn).toHaveBeenCalledTimes(1));
+  const proc = mocks.spawn.mock.results[0]!.value;
+  const replies: unknown[] = [];
+  proc.stdin.on("data", (chunk: Buffer) => replies.push(JSON.parse(chunk.toString())));
+  proc.stdout.write('{"op":"mint","req":17}\n');
+  proc.stdout.write('{"op":"mint","req":19}\n');
+  await vi.waitFor(() => {
+    expect(replies).toContainEqual({ op: "minted", req: 17, credential: "first-grant" });
+    expect(replies).toContainEqual({ op: "minted", req: 19, credential: "" });
+  });
+});
