@@ -298,10 +298,11 @@ const startLocalBackend = Effect.gen(function* () {
   yield* primaryBackend.start;
   const localAuth = yield* DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth;
   const webLinks = yield* DesktopWebLinks.DesktopWebLinks;
+  const runHongKongAction = Effect.runPromiseWith(yield* Effect.context<never>());
   setupHongKongConnect({
     backend: backendConfig.httpBaseUrl,
-    bearer: () => Effect.runPromise(localAuth.getBearerToken),
-    open: (url) => Effect.runPromise(webLinks.receive(url)),
+    bearer: () => runHongKongAction(localAuth.getBearerToken),
+    open: (url) => runHongKongAction(webLinks.receive(url)),
   });
   yield* logBootstrapInfo("bootstrap backend start requested");
   yield* Effect.forkScoped(restartOnFeatureFlagChange(primaryBackend));

@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off globalFetch:off globalTimers:off -- Electron 主进程的原生适配层负责回调端口、钥匙串和子进程生命周期。
 import { app, dialog, shell, safeStorage } from "electron";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";

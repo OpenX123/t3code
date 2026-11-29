@@ -85,9 +85,18 @@ export const make = Effect.gen(function* () {
     return commitHash;
   });
 
-  const userDataPath = DesktopUserData.resolveUserDataPath(environment).pipe(
-    Effect.provide(userDataContext),
-  );
+  const userDataPath = Effect.gen(function* () {
+    const hk =
+      environment.isPackaged &&
+      (yield* fileSystem
+        .exists(environment.path.join(environment.resourcesPath, "hk-connect"))
+        .pipe(Effect.orElseSucceed(() => false)));
+    return hk
+      ? environment.path.join(environment.baseDir, "electron-profile")
+      : yield* DesktopUserData.resolveUserDataPath(environment).pipe(
+          Effect.provide(userDataContext),
+        );
+  });
 
   const configure = Effect.gen(function* () {
     const commitHash = yield* resolveAboutCommitHash;
