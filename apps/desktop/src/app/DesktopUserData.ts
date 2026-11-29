@@ -41,11 +41,12 @@ export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPa
   }) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const hongKong = yield* Config.String("T3CODE_HK_DESKTOP").pipe(
+    const platformConnect = yield* Config.String("T3CODE_PLATFORM_DESKTOP").pipe(
       Config.withDefault(""),
       Effect.orDie,
     );
-    if (hongKong === "1" && input.baseDir) return path.join(input.baseDir, "electron-profile");
+    if (platformConnect === "1" && input.baseDir)
+      return path.join(input.baseDir, "electron-profile");
     const names = input.isDevelopment
       ? { current: "t3code-dev", legacy: "T3 Code (Dev)" }
       : { current: "t3code-v2", legacy: "T3 Code (Alpha)" };

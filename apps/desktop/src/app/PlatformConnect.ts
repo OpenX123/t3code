@@ -11,7 +11,7 @@ import { buildConnectClerkAuthorizeUrl } from "@t3tools/shared/connectAuth";
 import { buildPairingAppLink } from "@t3tools/shared/remote";
 
 const origin = "https://relay.artai.top";
-const issuer = origin + "/identity/realms/t3/protocol/openid-connect";
+const issuer = "https://sso.artai.top/realms/t3/protocol/openid-connect";
 const callback = "http://127.0.0.1:34338/callback";
 const clientId = "t3-desktop";
 type Tokens = { access_token: string; refresh_token: string; expires_in: number };
@@ -22,10 +22,10 @@ let retry: NodeJS.Timeout | undefined;
 let access = "";
 let routes: Record<string, number> = {};
 let busy = false;
-const helper = () => join(process.resourcesPath, "hk-connect");
-const credentials = () => join(app.getPath("userData"), "hk-connect.bin");
+const helper = () => join(process.resourcesPath, "platform-connect");
+const credentials = () => join(app.getPath("userData"), "platform-connect.bin");
 const notify = (message: string) =>
-  dialog.showMessageBox({ type: "info", title: "香港设备互联", message });
+  dialog.showMessageBox({ type: "info", title: "设备互联", message });
 function saved(): { id: string; refresh: string; routes?: Record<string, number> } {
   return JSON.parse(safeStorage.decryptString(readFileSync(credentials())));
 }
@@ -116,7 +116,7 @@ async function activate(tokens: Tokens, id: string) {
     child = proc;
     proc.stdin.on("error", () => {});
     proc.stderr.resume();
-    proc.on("error", () => void notify("香港连接组件启动失败"));
+    proc.on("error", () => void notify("设备连接组件启动失败"));
     proc.on("exit", () => {
       if (child === proc) child = undefined;
     });
@@ -138,7 +138,7 @@ async function activate(tokens: Tokens, id: string) {
               Authorization: "Bearer " + (await current.bearer()),
               "Content-Type": "application/json",
             },
-            body: JSON.stringify({ label: "香港设备互联" }),
+            body: JSON.stringify({ label: "设备互联" }),
             signal: AbortSignal.timeout(8000),
           });
           if (!res.ok) throw new Error("配对凭证申请失败");
@@ -178,13 +178,13 @@ async function restore() {
     retry = setTimeout(() => void restore(), 30000);
   }
 }
-export function setupHongKongConnect(input: Config) {
+export function setupPlatformConnect(input: Config) {
   if (!process.resourcesPath || !existsSync(helper())) return;
   config = input;
   app.once("before-quit", stop);
   void restore();
 }
-export async function showHongKongDevices() {
+export async function showPlatformDevices() {
   if (busy) return;
   busy = true;
   try {
@@ -193,7 +193,7 @@ export async function showHongKongDevices() {
       routes = {};
       await activate(await login(), randomUUID());
     }
-    const res = await fetch(origin + "/hk/devices", {
+    const res = await fetch(origin + "/connect/devices", {
       headers: { Authorization: "Bearer " + access },
       signal: AbortSignal.timeout(10000),
     });
@@ -202,7 +202,7 @@ export async function showHongKongDevices() {
       (d) => d.id !== saved().id,
     );
     const choice = await dialog.showMessageBox({
-      title: "香港设备互联",
+      title: "设备互联",
       message: list.length ? "选择要连接的电脑" : "当前账号没有其他在线电脑",
       buttons: [...list.map((d) => d.name), "退出账号", "关闭"],
       cancelId: list.length + 1,

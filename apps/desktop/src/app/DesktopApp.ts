@@ -1,4 +1,4 @@
-import { setupHongKongConnect } from "./HongKongConnect.ts";
+import { setupPlatformConnect } from "./PlatformConnect.ts";
 import * as DesktopWebLinks from "./DesktopWebLinks.ts";
 import * as Cause from "effect/Cause";
 import * as Config from "effect/Config";
@@ -298,11 +298,11 @@ const startLocalBackend = Effect.gen(function* () {
   yield* primaryBackend.start;
   const localAuth = yield* DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth;
   const webLinks = yield* DesktopWebLinks.DesktopWebLinks;
-  const runHongKongAction = Effect.runPromiseWith(yield* Effect.context<never>());
-  setupHongKongConnect({
+  const runPlatformAction = Effect.runPromiseWith(yield* Effect.context<never>());
+  setupPlatformConnect({
     backend: backendConfig.httpBaseUrl,
-    bearer: () => runHongKongAction(localAuth.getBearerToken),
-    open: (url) => runHongKongAction(webLinks.receive(url)),
+    bearer: () => runPlatformAction(localAuth.getBearerToken),
+    open: (url) => runPlatformAction(webLinks.receive(url)),
   });
   yield* logBootstrapInfo("bootstrap backend start requested");
   yield* Effect.forkScoped(restartOnFeatureFlagChange(primaryBackend));

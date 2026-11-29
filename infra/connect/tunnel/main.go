@@ -90,7 +90,7 @@ func (r *relay) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 		return
 	}
 	key := sub + "/" + claims.SID
-	if q.URL.Path == "/hk/renew" && q.Method == "POST" {
+	if q.URL.Path == "/connect/renew" && q.Method == "POST" {
 		r.mu.Lock()
 		if l := r.leases[key]; l != nil {
 			l.bearer = bearer
@@ -101,7 +101,7 @@ func (r *relay) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 	}
 	id := q.URL.Query().Get("id")
 	name := q.URL.Query().Get("name")
-	if q.URL.Path == "/hk/devices" && q.Method == "GET" {
+	if q.URL.Path == "/connect/devices" && q.Method == "GET" {
 		r.mu.Lock()
 		list := []device{}
 		for _, d := range r.devices[sub] {
@@ -113,7 +113,7 @@ func (r *relay) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 		json.NewEncoder(w).Encode(list)
 		return
 	}
-	if q.Method != "GET" || (q.URL.Path != "/hk/host" && q.URL.Path != "/hk/connect") {
+	if q.Method != "GET" || (q.URL.Path != "/connect/host" && q.URL.Path != "/connect/connect") {
 		http.NotFound(w, q)
 		return
 	}
@@ -122,7 +122,7 @@ func (r *relay) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 		return
 	}
 	var stream net.Conn
-	if q.URL.Path == "/hk/connect" {
+	if q.URL.Path == "/connect/connect" {
 		r.mu.Lock()
 		target := r.devices[sub][id]
 		r.mu.Unlock()

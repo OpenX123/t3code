@@ -47,7 +47,7 @@ func (b *bridge) headers() http.Header {
 	return h
 }
 func (b *bridge) dial(ctx context.Context, route, id string) (net.Conn, error) {
-	u := "wss://relay.artai.top/hk/" + route + "?" + url.Values{"id": {id}, "name": {b.name}}.Encode()
+	u := "wss://relay.artai.top/connect/" + route + "?" + url.Values{"id": {id}, "name": {b.name}}.Encode()
 	ws, _, err := websocket.Dial(ctx, u, &websocket.DialOptions{HTTPHeader: b.headers()})
 	if err != nil {
 		return nil, err
@@ -194,7 +194,7 @@ func desktop() {
 			b.token = c.Token
 			b.mu.Unlock()
 			go func() {
-				req, _ := http.NewRequestWithContext(ctx, "POST", relayOrigin+"/hk/renew", nil)
+				req, _ := http.NewRequestWithContext(ctx, "POST", relayOrigin+"/connect/renew", nil)
 				req.Header = b.headers()
 				if res, e := client.Do(req); e == nil {
 					res.Body.Close()

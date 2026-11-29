@@ -1,4 +1,4 @@
-module github.com/OpenX123/t3code/infra/hk-connect/tunnel
+module github.com/OpenX123/t3code/infra/connect/tunnel
 
 go 1.26.5
 

@@ -63,7 +63,7 @@ import { Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 const LINUX_ICON_SIZES = [16, 22, 24, 32, 48, 64, 128, 256, 512] as const;
-const DESKTOP_APP_ID = "top.artai.hkconnect";
+const DESKTOP_APP_ID = "top.artai.t3code";
 const APPLE_TEAM_ID_PATTERN = /^[A-Z0-9]{10}$/u;
 
 const BuildPlatform = Schema.Literals(["mac", "linux", "win"]);
@@ -2798,7 +2798,7 @@ export function resolvePackageManagerUserAgent(packageManager: string): string {
 }
 
 export function resolveDesktopProductName(version: string): string {
-  return resolveDesktopUpdateChannel(version) === "nightly" ? "T3 Code (Nightly)" : "T3 Code HK";
+  return resolveDesktopUpdateChannel(version) === "nightly" ? "T3 Code (Nightly)" : "T3 Code";
 }
 
 export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
@@ -2849,7 +2849,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     extraResources: [
       ...DESKTOP_EXTRA_RESOURCES,
       ...(platform === "mac" && arch !== "universal"
-        ? [{ from: "apps/desktop/prod-resources/hk-connect", to: "hk-connect" }]
+        ? [{ from: "apps/desktop/prod-resources/platform-connect", to: "platform-connect" }]
         : []),
       ...(platform === "linux" ? LINUX_CAPTURE_EXTRA_RESOURCES : []),
       ...(platform === "linux" ? LINUX_BROWSER_SECRET_EXTRA_RESOURCES : []),
@@ -3866,9 +3866,9 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     yield* runCommand(
       ChildProcess.make(
         "go",
-        ["build", "-trimpath", "-o", path.join(stageResourcesDir, "hk-connect"), "."],
+        ["build", "-trimpath", "-o", path.join(stageResourcesDir, "platform-connect"), "."],
         {
-          cwd: path.join(repoRoot, "infra/hk-connect/tunnel"),
+          cwd: path.join(repoRoot, "infra/connect/tunnel"),
           env: {
             ...process.env,
             CGO_ENABLED: "0",
@@ -3877,7 +3877,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
           },
         },
       ),
-      { label: "构建香港中继客户端", verbose: options.verbose },
+      { label: "构建平台中继客户端", verbose: options.verbose },
     );
   }
   yield* stageResourceMonitor({
