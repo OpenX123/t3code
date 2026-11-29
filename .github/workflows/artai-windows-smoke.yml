@@ -1,0 +1,56 @@
+name: ArtAI Windows installer smoke
+on:
+  workflow_run:
+    workflows: ['ArtAI installers']
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 三端候选安装包的 Actions 运行 ID
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  smoke:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - name: 核对候选构建并获取源码版本
+        id: candidate
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id || github.event.workflow_run.id }}
+        run: |
+          set -eu
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" > candidate.json
+          node -e 'const r=require("./candidate.json"); if(r.path!==".github/workflows/artai-release.yml" || !/^artai-v\d+\.\d+\.\d+$/.test(r.head_branch)) process.exit(1); console.log("sha="+r.head_sha)' >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.candidate.outputs.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer-exe
+          path: installer
+          run-id: ${{ inputs.run_id || github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb
+        with: { node-version-file: package.json, run-install: false, cache: false }
+      - run: vp install --frozen-lockfile
+      - name: 安装正式候选包并读取旧会话
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem installer/*.exe
+          $target = Join-Path $env:RUNNER_TEMP 'artai-t3-installed'
+          Get-FileHash $installer.FullName
+          $process = Start-Process $installer.FullName -ArgumentList '/S', "/D=$target" -PassThru -Wait
+          if ($process.ExitCode -ne 0) { throw "安装失败 $($process.ExitCode)" }
+          $app = Join-Path $target 'T3 Code.exe'
+          Get-Item $app | Select-Object -ExpandProperty VersionInfo
+          node scripts/smoke-desktop-app.ts --executable "$app" --artifacts-dir windows-smoke
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: windows-smoke, path: windows-smoke, if-no-files-found: ignore }
