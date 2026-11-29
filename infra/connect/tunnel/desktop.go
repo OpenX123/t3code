@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/url"
@@ -25,11 +26,13 @@ type bridge struct {
 	mu                       sync.Mutex
 	listeners                map[string]net.Listener
 	mintMu                   sync.Mutex
-	grants                   chan string
+	grants                   map[uint64]chan string
+	nextReq                  uint64
 }
 type command struct {
 	Op, Token, ID, Name, Backend, Credential string
 	Routes                                   map[string]int
+	Req                                      uint64
 }
 
 var outputMu sync.Mutex
@@ -70,17 +73,28 @@ func (b *bridge) serve(stream net.Conn) {
 		}
 	case 'P':
 		b.mintMu.Lock()
-		defer b.mintMu.Unlock()
-		emit(map[string]string{"op": "mint"})
+		if len(b.grants) >= 16 {
+			b.mintMu.Unlock()
+			return
+		}
+		b.nextReq++
+		req := b.nextReq
+		reply := make(chan string, 1)
+		b.grants[req] = reply
+		b.mintMu.Unlock()
+		defer func() { b.mintMu.Lock(); delete(b.grants, req); b.mintMu.Unlock() }()
+		emit(map[string]any{"op": "mint", "req": req})
 		select {
-		case grant := <-b.grants:
+		case grant := <-reply:
 			fmt.Fprintln(stream, grant)
 		case <-time.After(12 * time.Second):
 		}
 	}
 }
 func (b *bridge) host(ctx context.Context) {
+	delay := time.Second
 	for ctx.Err() == nil {
+		start := time.Now()
 		conn, err := b.dial(ctx, "host", b.id)
 		if err == nil {
 			session, e := yamux.Server(conn, nil)
@@ -96,10 +110,14 @@ func (b *bridge) host(ctx context.Context) {
 			}
 			conn.Close()
 		}
+		if time.Since(start) > time.Minute {
+			delay = time.Second
+		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(2 * time.Second):
+		case <-time.After(delay + rand.N(delay)):
+			delay = min(30*time.Second, delay*2)
 		}
 	}
 }
@@ -171,7 +189,7 @@ func desktop() {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	b := bridge{id: init.ID, name: init.Name, token: init.Token, backend: init.Backend, listeners: map[string]net.Listener{}, grants: make(chan string, 1)}
+	b := bridge{id: init.ID, name: init.Name, token: init.Token, backend: init.Backend, listeners: map[string]net.Listener{}, grants: make(map[uint64]chan string)}
 	for id, port := range init.Routes {
 		if port < 1024 || port > 65535 {
 			continue
@@ -180,6 +198,8 @@ func desktop() {
 		if err == nil {
 			b.listeners[id] = l
 			go b.forward(ctx, id, l)
+		} else {
+			emit(map[string]string{"op": "route-unavailable", "id": id})
 		}
 	}
 	go b.host(ctx)
@@ -201,10 +221,12 @@ func desktop() {
 				}
 			}()
 		case "minted":
-			select {
-			case b.grants <- c.Credential:
-			default:
+			b.mintMu.Lock()
+			if reply := b.grants[c.Req]; reply != nil {
+				delete(b.grants, c.Req)
+				reply <- c.Credential
 			}
+			b.mintMu.Unlock()
 		case "pair":
 			go func(id string) {
 				if err := b.pair(ctx, id); err != nil {

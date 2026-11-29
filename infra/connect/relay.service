@@ -5,6 +5,8 @@ After=network-online.target docker.service
 ExecStart=/usr/local/bin/t3-relay
 Environment=USERINFO_URL=https://sso.artai.top/realms/t3/protocol/openid-connect/userinfo
 DynamicUser=yes
+StateDirectory=t3-relay
+StateDirectoryMode=0700
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes

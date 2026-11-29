@@ -4,17 +4,21 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/coder/websocket"
 	"github.com/hashicorp/yamux"
+	"golang.org/x/time/rate"
 )
 
 type device struct {
@@ -26,37 +30,170 @@ type identity struct {
 	Sub string `json:"sub"`
 }
 type lease struct {
-	bearer string
-	active int
+	token       string
+	expires     time.Time
+	connections map[*connection]struct{}
+	stop        chan struct{}
 }
+type connection struct {
+	cancel context.CancelFunc
+	target string
+}
+type sessionKey struct{ sub, sid string }
 type relay struct {
-	leases   map[string]*lease
-	mu       sync.Mutex
-	devices  map[string]map[string]*device
-	userinfo string
+	leases    map[sessionKey]*lease
+	mu        sync.Mutex
+	devices   map[string]map[string]*device
+	userinfo  string
+	registry  *registry
+	pending   chan struct{}
+	perUser   map[string]int
+	bandwidth map[string]*rate.Limiter
+	active    int
+}
+type claims struct {
+	SID    string `json:"sid"`
+	Client string `json:"azp"`
+	Exp    int64  `json:"exp"`
 }
 
 var client = &http.Client{Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+var errDenied = errors.New("unauthorized")
 
-func (r *relay) subject(ctx context.Context, bearer string) string {
+func (r *relay) subject(ctx context.Context, bearer string) (string, error) {
 	if !strings.HasPrefix(bearer, "Bearer ") || len(bearer) > 16384 {
-		return ""
+		return "", errDenied
 	}
 	req, err := http.NewRequestWithContext(ctx, "GET", r.userinfo, nil)
 	if err != nil {
-		return ""
+		return "", err
 	}
 	req.Header.Set("Authorization", bearer)
 	res, err := client.Do(req)
 	if err != nil {
-		return ""
+		return "", err
 	}
 	defer res.Body.Close()
-	var id identity
-	if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, 65536)).Decode(&id) != nil {
-		return ""
+	if res.StatusCode == 401 || res.StatusCode == 403 {
+		return "", errDenied
 	}
-	return id.Sub
+	if res.StatusCode != 200 {
+		return "", errors.New("userinfo unavailable")
+	}
+	var id identity
+	if json.NewDecoder(io.LimitReader(res.Body, 65536)).Decode(&id) != nil || id.Sub == "" {
+		return "", errDenied
+	}
+	return id.Sub, nil
+}
+
+func (r *relay) recheck(key sessionKey, l *lease) {
+	t := time.NewTicker(20 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-l.stop:
+			return
+		case <-t.C:
+		}
+		r.checkLease(key, l, time.Now())
+	}
+}
+func (r *relay) checkLease(key sessionKey, l *lease, now time.Time) bool {
+	r.mu.Lock()
+	token := l.token
+	r.mu.Unlock()
+	sub, err := r.subject(context.Background(), token)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.leases[key] != l {
+		return false
+	}
+	if token != l.token {
+		return true
+	}
+	if (err == nil && sub == key.sub) || (err != nil && !errors.Is(err, errDenied) && now.Before(l.expires)) {
+		return true
+	}
+	for c := range l.connections {
+		c.cancel()
+	}
+	return false
+}
+
+func (r *relay) manage(w http.ResponseWriter, q *http.Request, sub string) {
+	w.Header().Set("Cache-Control", "no-store")
+	const root = "/connect/manage/devices"
+	if q.URL.Path == root && q.Method == "GET" {
+		type entry struct {
+			ID       string    `json:"id"`
+			Name     string    `json:"name"`
+			LastSeen time.Time `json:"lastSeen"`
+			Online   bool      `json:"online"`
+		}
+		r.mu.Lock()
+		list := []entry{}
+		for _, v := range r.registry.users[sub].Devices {
+			list = append(list, entry{v.ID, v.Name, v.LastSeen, r.devices[sub][v.ID] != nil})
+		}
+		r.mu.Unlock()
+		sort.Slice(list, func(i, j int) bool { return list[i].ID < list[j].ID })
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(list)
+		return
+	}
+	id, ok := strings.CutPrefix(q.URL.Path, root+"/")
+	if !ok || len(id) != 36 || q.Method != "DELETE" {
+		http.NotFound(w, q)
+		return
+	}
+	r.mu.Lock()
+	_, err := r.registry.revoke(sub, id)
+	if errors.Is(err, os.ErrNotExist) {
+		r.mu.Unlock()
+		http.NotFound(w, q)
+		return
+	}
+	if err != nil {
+		r.mu.Unlock()
+		http.Error(w, "registry unavailable", 503)
+		return
+	}
+	delete(r.devices[sub], id)
+	for k, l := range r.leases {
+		if k.sub == sub {
+			for c := range l.connections {
+				if r.registry.users[sub].Revoked[k.sid] || c.target == id {
+					c.cancel()
+				}
+			}
+		}
+	}
+	r.mu.Unlock()
+	w.WriteHeader(204)
+}
+
+// 同账号的全部数据流共享上下行预算，避免一个账号独占中继带宽。
+type limitedConn struct {
+	net.Conn
+	ctx     context.Context
+	limiter *rate.Limiter
+}
+
+func (c *limitedConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	if n > 0 {
+		if e := c.limiter.WaitN(c.ctx, n); e != nil {
+			return 0, e
+		}
+	}
+	return n, err
+}
+func (c *limitedConn) Write(b []byte) (int, error) {
+	if err := c.limiter.WaitN(c.ctx, len(b)); err != nil {
+		return 0, err
+	}
+	return c.Conn.Write(b)
 }
 func pipe(a, b net.Conn) {
 	defer a.Close()
@@ -69,36 +206,62 @@ func pipe(a, b net.Conn) {
 }
 func (r *relay) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 	bearer := q.Header.Get("Authorization")
-	sub := r.subject(q.Context(), bearer)
-	if sub == "" {
-		http.Error(w, "unauthorized", 401)
+	select {
+	case r.pending <- struct{}{}:
+	default:
+		http.Error(w, "too many requests", 429)
 		return
 	}
-	// UserInfo 已向本机身份服务验证完整令牌，按已验证的登录会话隔离续期。
-	parts := strings.Split(strings.TrimPrefix(bearer, "Bearer "), ".")
-	var claims struct {
-		SID    string `json:"sid"`
-		Client string `json:"azp"`
+	sub, err := r.subject(q.Context(), bearer)
+	<-r.pending
+	if err != nil {
+		if errors.Is(err, errDenied) {
+			http.Error(w, "unauthorized", 401)
+		} else {
+			http.Error(w, "identity unavailable", 503)
+		}
+		return
 	}
+	parts := strings.Split(strings.TrimPrefix(bearer, "Bearer "), ".")
+	var cl claims
 	if len(parts) != 3 {
-		http.Error(w, "invalid session", 401)
+		http.Error(w, "invalid token", 401)
 		return
 	}
 	payload, e := base64.RawURLEncoding.DecodeString(parts[1])
-	if e != nil || json.Unmarshal(payload, &claims) != nil || claims.SID == "" || claims.Client != "t3-desktop" {
+	if e != nil || json.Unmarshal(payload, &cl) != nil || cl.SID == "" || cl.Exp <= time.Now().Unix() {
 		http.Error(w, "invalid session", 401)
 		return
 	}
-	key := sub + "/" + claims.SID
+	if strings.HasPrefix(q.URL.Path, "/connect/manage/") {
+		if cl.Client != "account-console" {
+			http.Error(w, "invalid client", 403)
+			return
+		}
+		r.manage(w, q, sub)
+		return
+	}
+	if cl.Client != "t3-desktop" {
+		http.Error(w, "invalid client", 403)
+		return
+	}
+	key := sessionKey{sub, cl.SID}
+	r.mu.Lock()
+	if r.registry.users[sub].Revoked[cl.SID] {
+		r.mu.Unlock()
+		http.Error(w, "revoked session", 403)
+		return
+	}
 	if q.URL.Path == "/connect/renew" && q.Method == "POST" {
-		r.mu.Lock()
-		if l := r.leases[key]; l != nil {
-			l.bearer = bearer
+		if l := r.leases[key]; l != nil && !time.Unix(cl.Exp, 0).Before(l.expires) {
+			l.token = bearer
+			l.expires = time.Unix(cl.Exp, 0)
 		}
 		r.mu.Unlock()
 		w.WriteHeader(204)
 		return
 	}
+	r.mu.Unlock()
 	id := q.URL.Query().Get("id")
 	name := q.URL.Query().Get("name")
 	if q.URL.Path == "/connect/devices" && q.Method == "GET" {
@@ -121,16 +284,76 @@ func (r *relay) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 		http.Error(w, "invalid device", 400)
 		return
 	}
-	var stream net.Conn
-	if q.URL.Path == "/connect/connect" {
-		r.mu.Lock()
-		target := r.devices[sub][id]
+	ctx, cancel := context.WithCancel(q.Context())
+	defer cancel()
+	c := &connection{cancel: cancel}
+	r.mu.Lock()
+	if r.registry.users[sub].Revoked[cl.SID] {
 		r.mu.Unlock()
+		http.Error(w, "revoked session", 403)
+		return
+	}
+	if r.perUser[sub] >= 128 || r.active >= 2048 {
+		r.mu.Unlock()
+		http.Error(w, "connection limit", 429)
+		return
+	}
+	if q.URL.Path == "/connect/host" {
+		known := r.registry.users[sub].Devices
+		if _, ok := known[id]; !ok && len(known) >= 64 {
+			r.mu.Unlock()
+			http.Error(w, "device limit", 429)
+			return
+		}
+	}
+	var target *device
+	if q.URL.Path == "/connect/connect" {
+		c.target = id
+		target = r.devices[sub][id]
 		if target == nil {
+			r.mu.Unlock()
 			http.NotFound(w, q)
 			return
 		}
-		var err error
+	}
+	l := r.leases[key]
+	if l == nil {
+		l = &lease{token: bearer, expires: time.Unix(cl.Exp, 0), connections: map[*connection]struct{}{}, stop: make(chan struct{})}
+		r.leases[key] = l
+		go r.recheck(key, l)
+	} else if time.Unix(cl.Exp, 0).After(l.expires) {
+		l.token = bearer
+		l.expires = time.Unix(cl.Exp, 0)
+	}
+	l.connections[c] = struct{}{}
+	if r.bandwidth == nil {
+		r.bandwidth = make(map[string]*rate.Limiter)
+	}
+	traffic := r.bandwidth[sub]
+	if traffic == nil {
+		traffic = rate.NewLimiter(16<<20, 256<<10)
+		r.bandwidth[sub] = traffic
+	}
+	r.perUser[sub]++
+	r.active++
+	r.mu.Unlock()
+	defer func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		delete(l.connections, c)
+		r.perUser[sub]--
+		r.active--
+		if r.perUser[sub] == 0 {
+			delete(r.perUser, sub)
+			delete(r.bandwidth, sub)
+		}
+		if len(l.connections) == 0 {
+			delete(r.leases, key)
+			close(l.stop)
+		}
+	}()
+	var stream net.Conn
+	if target != nil {
 		stream, err = target.session.Open()
 		if err != nil {
 			http.Error(w, "offline", 503)
@@ -142,46 +365,10 @@ func (r *relay) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 	if err != nil {
 		return
 	}
-	ctx, cancel := context.WithCancel(q.Context())
-	defer cancel()
 	conn := websocket.NetConn(ctx, ws, websocket.MessageBinary)
 	defer conn.Close()
-	r.mu.Lock()
-	l := r.leases[key]
-	if l == nil {
-		l = &lease{bearer: bearer}
-		r.leases[key] = l
-	}
-	l.active++
-	r.mu.Unlock()
-	defer func() {
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		l.active--
-		if l.active == 0 {
-			delete(r.leases, key)
-		}
-	}()
-	go func() {
-		timer := time.NewTicker(20 * time.Second)
-		defer timer.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-timer.C:
-				r.mu.Lock()
-				current := l.bearer
-				r.mu.Unlock()
-				if r.subject(ctx, current) != sub {
-					cancel()
-					return
-				}
-			}
-		}
-	}()
 	if stream != nil {
-		pipe(stream, conn)
+		pipe(stream, &limitedConn{Conn: conn, ctx: ctx, limiter: traffic})
 		return
 	}
 	session, err := yamux.Client(conn, nil)
@@ -191,6 +378,15 @@ func (r *relay) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 	defer session.Close()
 	d := &device{ID: id, Name: name, session: session}
 	r.mu.Lock()
+	if ctx.Err() != nil || r.registry.users[sub].Revoked[cl.SID] {
+		r.mu.Unlock()
+		return
+	}
+	if err := r.registry.register(sub, cl.SID, id, name, time.Now()); err != nil {
+		r.mu.Unlock()
+		log.Printf("register device: %v", err)
+		return
+	}
 	if r.devices[sub] == nil {
 		r.devices[sub] = map[string]*device{}
 	}
@@ -219,6 +415,15 @@ func main() {
 	if endpoint == "" {
 		log.Fatal("USERINFO_URL required")
 	}
-	s := http.Server{Addr: "127.0.0.1:18789", Handler: &relay{leases: map[string]*lease{}, devices: map[string]map[string]*device{}, userinfo: endpoint}, ReadHeaderTimeout: 5 * time.Second}
+	dir := os.Getenv("STATE_DIRECTORY")
+	if dir == "" {
+		log.Fatal("STATE_DIRECTORY required")
+	}
+	reg, err := loadRegistry(filepath.Join(dir, "devices.json"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	r := &relay{leases: map[sessionKey]*lease{}, devices: map[string]map[string]*device{}, userinfo: endpoint, registry: reg, pending: make(chan struct{}, 64), perUser: map[string]int{}}
+	s := http.Server{Addr: "127.0.0.1:18789", Handler: r, ReadHeaderTimeout: 5 * time.Second}
 	log.Fatal(s.ListenAndServe())
 }
