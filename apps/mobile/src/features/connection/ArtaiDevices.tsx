@@ -117,6 +117,7 @@ function AccountDevices() {
           list = await res.json();
         }
         if (active) {
+          setError("");
           setDevices(list);
           setSigned(Boolean(auth));
         }
@@ -155,7 +156,10 @@ function AccountDevices() {
           disabled={!d.online || busy}
           title={d.name + (d.online ? " · 在线" : " · 离线")}
           onPress={() =>
-            void run(async () => connectPairingUrl(await native!.pair(await token(), d.id)))
+            void run(async () => {
+              const result = await connectPairingUrl(await native!.pair(await token(), d.id));
+              if (result._tag !== "Success") throw new Error("设备连接失败");
+            })
           }
         />
       ))}

@@ -2,7 +2,6 @@ name: ArtAI installers
 on:
   push:
     tags: ['artai-v*']
-    branches: [feat/artai-multiplatform-release]
 permissions:
   contents: read
 jobs:
@@ -27,7 +26,6 @@ jobs:
         with: { go-version-file: infra/connect/tunnel/go.mod, cache: false }
       - run: |
           version="${GITHUB_REF_NAME#artai-v}"
-          if [[ "$GITHUB_REF_TYPE" != tag ]]; then version=0.1.14; fi
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           echo "VERSION=$version" >> "$GITHUB_ENV"
       - run: vp install --frozen-lockfile
@@ -43,16 +41,30 @@ jobs:
           out="$PWD/apps/mobile/modules/artai-connect/android/src/main/jniLibs/arm64-v8a"
           mkdir -p "$out" artifacts
           (cd infra/connect/tunnel && CGO_ENABLED=0 GOOS=android GOARCH=arm64 go build -trimpath -o "$out/libartai_connect.so" .)
+          export ARTAI_ANDROID_VERSION_CODE="$GITHUB_RUN_NUMBER"
           cd apps/mobile
           export T3CODE_MOBILE_UPDATES_ENABLED=0 APP_VARIANT=production T3CODE_MOBILE_VERSION="$VERSION"
           vp exec expo prebuild --platform android --no-install
           cd android
           printf '%s' "$SIGNING_STORE" | base64 -d > "$RUNNER_TEMP/release.p12"
           chmod 600 "$RUNNER_TEMP/release.p12"
-          ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a -Pexpo.useLegacyPackaging=true \
-            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.p12" \
-            -Pandroid.injected.signing.store.password="$SIGNING_PASSWORD" \
-            -Pandroid.injected.signing.key.alias=artai -Pandroid.injected.signing.key.password="$SIGNING_PASSWORD"
+          python3 - <<'PYTHON'
+          import os
+          import subprocess
+
+          env = os.environ.copy()
+          password = env.pop("SIGNING_PASSWORD")
+          env.pop("SIGNING_STORE")
+          for key, value in {
+              "store.file": os.path.join(env["RUNNER_TEMP"], "release.p12"),
+              "store.password": password,
+              "key.alias": "artai",
+              "key.password": password,
+          }.items():
+              env["ORG_GRADLE_PROJECT_android.injected.signing." + key] = value
+          subprocess.run(["./gradlew", ":app:assembleRelease", "-PreactNativeArchitectures=arm64-v8a",
+                          "-Pexpo.useLegacyPackaging=true"], env=env, check=True)
+          PYTHON
           cp app/build/outputs/apk/release/app-release.apk "../../../artifacts/T3-Code-$VERSION-android-arm64.apk"
         env:
           SIGNING_STORE: ${{ secrets.ARTAI_ANDROID_STORE }}
