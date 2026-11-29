@@ -1,3 +1,4 @@
+import { showHongKongDevices } from "../app/HongKongConnect.ts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -415,6 +416,10 @@ export const make = Effect.gen(function* () {
               ]
             : []),
         ],
+      },
+      {
+        label: "香港互联",
+        submenu: [{ label: "登录与在线设备", click: () => void showHongKongDevices() }],
       },
       {
         role: "help",

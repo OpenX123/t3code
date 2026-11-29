@@ -63,7 +63,7 @@ import { Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 const LINUX_ICON_SIZES = [16, 22, 24, 32, 48, 64, 128, 256, 512] as const;
-const DESKTOP_APP_ID = "com.t3tools.t3code";
+const DESKTOP_APP_ID = "top.artai.hkconnect";
 const APPLE_TEAM_ID_PATTERN = /^[A-Z0-9]{10}$/u;
 
 const BuildPlatform = Schema.Literals(["mac", "linux", "win"]);
@@ -2798,9 +2798,7 @@ export function resolvePackageManagerUserAgent(packageManager: string): string {
 }
 
 export function resolveDesktopProductName(version: string): string {
-  return resolveDesktopUpdateChannel(version) === "nightly"
-    ? "T3 Code (Nightly)"
-    : (desktopPackageJson.productName ?? "T3 Code");
+  return resolveDesktopUpdateChannel(version) === "nightly" ? "T3 Code (Nightly)" : "T3 Code HK";
 }
 
 export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
@@ -2823,6 +2821,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     afterPack: (yield* Path.Path).join(yield* RepoRoot, "scripts/prepare-server-compile-cache.cjs"),
     appId: DESKTOP_APP_ID,
     productName: resolveDesktopProductName(version),
+    ...(process.env.T3CODE_ELECTRON_DIST ? { electronDist: process.env.T3CODE_ELECTRON_DIST } : {}),
     artifactName: "T3-Code-${version}-${arch}.${ext}",
     electronLanguages: [...DESKTOP_ELECTRON_LANGUAGES],
     // runAsNode stays on: the app starts its server, helpers and the `t3` shim by running this
@@ -2849,6 +2848,9 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       : { asarUnpack: ["**/node_modules/@transcribe-cpp/**/*.{dylib,so,so.*}"] }),
     extraResources: [
       ...DESKTOP_EXTRA_RESOURCES,
+      ...(platform === "mac" && arch !== "universal"
+        ? [{ from: "apps/desktop/prod-resources/hk-connect", to: "hk-connect" }]
+        : []),
       ...(platform === "linux" ? LINUX_CAPTURE_EXTRA_RESOURCES : []),
       ...(platform === "linux" ? LINUX_BROWSER_SECRET_EXTRA_RESOURCES : []),
       ...(platform === "mac" ? MAC_APPLE_SPEECH_EXTRA_RESOURCES : []),
@@ -3859,6 +3861,24 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   }
   if (options.platform !== "win") {
     yield* fs.copy(distDirs.serverDist, path.join(stageAppDir, "apps/server/dist"));
+  }
+  if (options.platform === "mac" && options.arch !== "universal") {
+    yield* runCommand(
+      ChildProcess.make(
+        "go",
+        ["build", "-trimpath", "-o", path.join(stageResourcesDir, "hk-connect"), "."],
+        {
+          cwd: path.join(repoRoot, "infra/hk-connect/tunnel"),
+          env: {
+            ...process.env,
+            CGO_ENABLED: "0",
+            GOOS: "darwin",
+            GOARCH: options.arch === "arm64" ? "arm64" : "amd64",
+          },
+        },
+      ),
+      { label: "构建香港中继客户端", verbose: options.verbose },
+    );
   }
   yield* stageResourceMonitor({
     repoRoot,
