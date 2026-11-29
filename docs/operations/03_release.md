@@ -65,3 +65,24 @@ Set secrets `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_
 2. Dispatch **Release** on `main` with `channel=stable` (leave `version` blank unless overriding the nightly's base version).
 3. Confirm `Resolve release commit` matches the verified nightly, then verify `release` → `publish_cli` → `deploy_web` all succeed.
 4. Smoke-test the published artifacts.
+
+## 艺用智能 fork 三端发布验收
+
+每次发布从同一提交构建 Windows x64 EXE、macOS arm64 DMG 和 Android arm64 APK。先保留候选附件，完成下表后再把验收过的原文件公开。重新编译或重新签名后，须重新核对摘要并重测受影响的平台。
+
+| 项目 | 操作与通过条件 |
+| --- | --- |
+| 构建与升级 | 记录标签、提交、CI 地址、三个 SHA-256、包内版本和架构。APK 验证正式证书且 versionCode 大于上个公开版。三台实体设备分别清洁安装、启动，并用隔离测试资料从上一公开版覆盖安装，核对原项目、会话、设置。桌面版本重置时实测手动安装路径。 |
+| 电脑本地使用 | 在 Windows 和 Mac 分别创建临时 Git 项目，用本机 Codex 和 Claude Code 各发起一轮，核对流式回复、停止、继续和重启后历史。验证终端输入输出、文件修改与 diff、提交、搜索、附件、设置及快捷键。记录系统、架构、CLI 版本和场景结果。 |
+| 登录与设备 | 从三个候选客户端进入艺用智能登录页，验证注册入口、登录回跳、刷新凭据和退出。一个账号登录两台电脑及实体安卓手机，第二账号看不到第一账号的电脑。记录设备名，勿记录登录凭据。 |
+| 香港中继 | 手机切换到与电脑不同的网络。分别打开两台电脑的既有会话，从手机发送唯一标识，电脑本地模型回复后在两端核对同一线程。两台电脑也互开会话；电脑离线能识别，恢复网络、手机切后台或强制重启后能重连，退出后原设备和会话不可访问。 |
+| 上游回归与本次改动 | 运行仓库的 `vp run test` 和真实应用 Scenarios，复用下方入口。逐项对照本版改动和 docs/user 下启用的功能，为未覆盖功能补充具体验收步骤，包括本版涉及的提供商、协作、Git、浏览器、终端或系统权限。需外部服务、账号或硬件的功能写明验证环境。 |
+| 发布复核 | 将实测件的 SHA-256 与候选附件逐一比对。公开后重新下载三包，核对版本、摘要和下载权限，保留上一版下载及回滚说明。 |
+
+复用 [上游测试说明与场景](../internals/15_testing.md)、[桌面与 Web 验收](../../.agents/skills/test-t3-app/SKILL.md)、[移动端验收](../../.agents/skills/test-t3-mobile/SKILL.md) 和 [桌面安装包启动检查](../../scripts/smoke-desktop-app.ts)。开发态 Replay、CI 虚拟机和 Android 模拟器结果分别记录。Android 实机栏填写实际手机型号、系统和网络；桌面栏填写实际运行候选安装包的机器。
+
+每版复制下表，按平台和场景逐行填写。证据可以是去敏日志、截图或 CI 链接。必测项失败或缺设备时，保留草稿并记录复测条件。若维护者明确授权公开测试版，发布说明列出缺口并标为预发布；正式验收结论仍以实测记录为准。
+
+| 标签 / 提交 / 附件 SHA-256 | 平台与设备 | 场景与期望 | 实际观察 | 通过 / 失败 / 未测 / 不适用及原因 | 证据与日期 |
+| --- | --- | --- | --- | --- | --- |
+| | | | | | |
