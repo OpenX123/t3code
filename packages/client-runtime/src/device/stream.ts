@@ -445,6 +445,7 @@ export function createDeviceStreamClient(
   let awaitingKeyframe = true;
   let screen: DeviceScreenSize | null = null;
   let firstFrame = false;
+  let renewDeadlineOnAndroidOpen = true;
   let configuring = false;
   let mjpeg = false;
   // Without WebCodecs an iOS feed tries WebRTC before MJPEG and drops to MJPEG once if a
@@ -515,14 +516,14 @@ export function createDeviceStreamClient(
     events.onStatus("error", detail);
   };
 
+  const noVideoReceived = () =>
+    fail(resolve(msg("No video received from the device. Reconnect to try again.")));
+
   const connecting = (detail?: string) => {
     firstFrame = false;
     if (frameTimer === null) {
       frameTimer = setTimeout(
-        () =>
-          mjpegIfWebRtcStalls
-            ? webRtcToMjpeg()
-            : fail(resolve(msg("No video received from the device. Reconnect to try again."))),
+        () => (mjpegIfWebRtcStalls ? webRtcToMjpeg() : noVideoReceived()),
         mjpegIfWebRtcStalls ? IOS_WEBRTC_TRIAL_TIMEOUT_MS : FIRST_FRAME_TIMEOUT_MS,
       );
     }
@@ -532,6 +533,7 @@ export function createDeviceStreamClient(
   const frameReceived = () => {
     if (firstFrame) return;
     firstFrame = true;
+    renewDeadlineOnAndroidOpen = true;
     clearFrameTimer();
     setStatus("streaming");
   };
@@ -1291,7 +1293,19 @@ export function createDeviceStreamClient(
     socket = ws;
     ws.onopen = () => {
       if (stopped || socket !== ws) return;
-      if (!inputOnly) connecting();
+      if (!inputOnly) {
+        // 中继握手与首帧分别计时；连续重连只有收到视频后才能再次延长期限。
+        if (renewDeadlineOnAndroidOpen) {
+          clearFrameTimer();
+          renewDeadlineOnAndroidOpen = false;
+          // 采集器重启时可能忽略首次关键帧请求，保留总超时并在中途补发一次。
+          frameTimer = setTimeout(() => {
+            if (socket === ws) requestKeyframe();
+            frameTimer = setTimeout(noVideoReceived, FIRST_FRAME_TIMEOUT_MS / 2);
+          }, FIRST_FRAME_TIMEOUT_MS / 2);
+        }
+        connecting();
+      }
       events.onInputConnected(true);
     };
     ws.onmessage = (event) => {
@@ -1385,6 +1399,7 @@ export function createDeviceStreamClient(
     if (!stopped) return;
     stopped = false;
     generation++;
+    renewDeadlineOnAndroidOpen = true;
     configuring = false;
     iosInputAdmitted = false;
     iosInputUnavailable = false;

@@ -578,6 +578,24 @@ describe("shared device stream readiness and recovery", () => {
     client.stop();
   });
 
+  it("gives a slow Android relay handshake a separate, bounded first-frame window", async () => {
+    const { client, sockets, events } = recoveryFixture("android");
+    client.start();
+    await vi.advanceTimersByTimeAsync(14_000);
+    sockets[0]!.onopen?.();
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(sockets[0]!.send).toHaveBeenCalledExactlyOnceWith(
+      JSON.stringify({ type: "reset-video", ack: false }),
+    );
+    expect(events.onStatus).toHaveBeenLastCalledWith("connecting", undefined);
+    sockets[0]!.onclose?.({ code: 1000, reason: "" });
+    await vi.advanceTimersByTimeAsync(2_000);
+    sockets[1]!.onopen?.();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(events.onStatus).toHaveBeenLastCalledWith("error", expect.stringContaining("No video"));
+    client.stop();
+  });
+
   it("decodes the first Android keyframe on a static screen without waiting for a second IDR", async () => {
     const { client, sockets, sps, decoders, events, decodedFrame } = recoveryFixture("android");
     client.start();
