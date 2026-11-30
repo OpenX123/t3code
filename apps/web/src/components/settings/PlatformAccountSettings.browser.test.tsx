@@ -73,3 +73,31 @@ it("设置登录、连接和退出，取消或确认移除同名离线设备", a
     dispose();
   }
 });
+
+it("首次校验期间隐藏登录入口，返回设置复用已登录状态", async () => {
+  let resolve!: (value: { signedIn: boolean; devices: [] }) => void;
+  const account = {
+    status: vi.fn(
+      () =>
+        new Promise<{ signedIn: boolean; devices: [] }>((done) => {
+          resolve = done;
+        }),
+    ),
+    login: vi.fn(),
+    logout: vi.fn(),
+    connect: vi.fn(),
+    remove: vi.fn(),
+  };
+  function Settings() {
+    return <PlatformAccountSettings platform={usePlatformAccount(account)} />;
+  }
+  {
+    await using first = await render(<Settings />);
+    expect(first.container.textContent).not.toContain("登录艺用智能");
+    await act(() => resolve({ signedIn: true, devices: [] }));
+    await vi.waitFor(() => expect(first.container.textContent).toContain("退出账号"));
+  }
+  await using second = await render(<Settings />);
+  expect(second.container.textContent).toContain("退出账号");
+  expect(account.status).toHaveBeenCalledTimes(1);
+});

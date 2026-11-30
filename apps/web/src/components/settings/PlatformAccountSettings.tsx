@@ -1,6 +1,6 @@
 import { EnvironmentId, type DesktopBridge } from "@t3tools/contracts";
 import { useGT } from "gt-react";
-import { useEffect, useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Button } from "../ui/button";
 import { SettingsRow } from "./settingsLayout";
 import { requestConfirmDialog } from "~/confirmDialog";
@@ -11,50 +11,76 @@ type Device = Awaited<ReturnType<Account["status"]>>["devices"][number];
 
 export const platformEnvironmentId = (device: Device) => EnvironmentId.make("artai:" + device.id);
 
-export function usePlatformAccount(account: Account | undefined) {
-  const [status, setStatus] = useState<Awaited<ReturnType<Account["status"]>>>();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<"status" | "action" | null>(null);
-  const gt = useGT();
-  const [updates] = useState(() => new EventTarget());
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- 挂载时订阅主进程设备状态并定时检查上下线。
-  useEffect(() => {
-    if (!account) return;
-    const platform = account;
-    let active = true;
-    let timer: number;
-    let request = 0;
-    async function refresh() {
-      request = request + 1;
-      const current = request;
-      window.clearTimeout(timer);
-      try {
-        const result = await platform.status();
-        if (active && current === request) {
-          setStatus(result);
-          setError(null);
-        }
-      } catch {
-        if (active && current === request) setError("status");
-      }
-      if (active && current === request) timer = window.setTimeout(refresh, 15000);
+type Snapshot = { status?: Awaited<ReturnType<Account["status"]>>; failed?: boolean };
+const unknown: Snapshot = {};
+const emptySnapshot = () => unknown;
+const noop = () => () => {};
+
+function createAccountStore(account: Account) {
+  let value = unknown;
+  let checked = -Infinity;
+  let sequence = 0;
+  let timer: number | undefined;
+  const listeners = new Set<() => void>();
+  const interval = 15000;
+  async function refresh() {
+    const current = ++sequence;
+    checked = performance.now();
+    try {
+      const status = await account.status();
+      if (sequence !== current) return;
+      value = { status };
+    } catch {
+      if (sequence !== current) return;
+      value = { ...value, failed: true };
     }
-    updates.addEventListener("refresh", refresh);
-    void refresh();
-    return () => {
-      active = false;
-      updates.removeEventListener("refresh", refresh);
-      window.clearTimeout(timer);
-    };
-  }, [account, updates]);
+    for (const listener of listeners) listener();
+  }
+  function check() {
+    if (performance.now() - checked >= interval) void refresh();
+  }
+  return {
+    snapshot: () => value,
+    refresh,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      if (listeners.size === 1) {
+        check();
+        timer = window.setInterval(check, interval);
+        window.addEventListener("focus", check);
+      }
+      return () => {
+        listeners.delete(listener);
+        if (!listeners.size) {
+          window.clearInterval(timer);
+          window.removeEventListener("focus", check);
+        }
+      };
+    },
+  };
+}
+
+const stores = new WeakMap<Account, ReturnType<typeof createAccountStore>>();
+export function usePlatformAccount(account: Account | undefined) {
+  if (account && !stores.has(account)) stores.set(account, createAccountStore(account));
+  const store = account && stores.get(account);
+  const { status, failed } = useSyncExternalStore(
+    store?.subscribe ?? noop,
+    store?.snapshot ?? emptySnapshot,
+    emptySnapshot,
+  );
+  const [busy, setBusy] = useState(false);
+  const [actionFailed, setActionFailed] = useState(false);
+  const error = actionFailed ? "action" : failed ? "status" : null;
+  const gt = useGT();
   async function act(action: () => Promise<void>) {
     setBusy(true);
-    setError(null);
+    setActionFailed(false);
     try {
       await action();
-      updates.dispatchEvent(new Event("refresh"));
+      await store?.refresh();
     } catch {
-      setError("action");
+      setActionFailed(true);
     }
     setBusy(false);
   }
@@ -94,10 +120,10 @@ export function PlatformAccountSettings({ platform }: { platform: PlatformState 
         <Button
           size="sm"
           variant={status?.signedIn ? "outline" : "default"}
-          disabled={busy || (!status && !error)}
+          disabled={busy || !status}
           onClick={() => void act(status?.signedIn ? account.logout : account.login)}
         >
-          {status?.signedIn ? gt("退出账号") : gt("登录艺用智能")}
+          {!status ? gt("正在确认账号状态") : status.signedIn ? gt("退出账号") : gt("登录艺用智能")}
         </Button>
       }
     />
