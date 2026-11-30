@@ -63,7 +63,11 @@ jobs:
           test -x "$compiler"
           (cd infra/connect/tunnel && CGO_ENABLED=1 CC="$compiler" GOOS=android GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o "$out/libartai_connect.so" .)
           readelf --dyn-syms --wide "$out/libartai_connect.so" | grep 'getaddrinfo' > /dev/null
-          export ARTAI_ANDROID_VERSION_CODE="$GITHUB_RUN_NUMBER"
+          IFS=. read -r major minor patch <<< "$VERSION"
+          (( 10#$major <= 2100 && 10#$minor < 1000 && 10#$patch < 1000 ))
+          code=$((10#$major * 1000000 + 10#$minor * 1000 + 10#$patch))
+          (( code > 0 && code <= 2100000000 ))
+          export ARTAI_ANDROID_VERSION_CODE="$code"
           cd apps/mobile
           export T3CODE_MOBILE_UPDATES_ENABLED=0 APP_VARIANT=production T3CODE_MOBILE_VERSION="$VERSION"
           vp exec expo prebuild --platform android --no-install
