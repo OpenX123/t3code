@@ -7,7 +7,6 @@ if (
   )
 ) {
   if (process.env.T3CODE_HOME?.trim()) process.env.T3CODE_PLATFORM_DESKTOP = "1";
-  process.env.T3CODE_DISABLE_AUTO_UPDATE = "1";
 }
 require("./compileCache.cjs");
 require("./main.cjs");
