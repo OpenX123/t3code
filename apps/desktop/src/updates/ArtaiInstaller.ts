@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { EventEmitter } from "node:events";
-import { app, net, shell } from "electron";
+import { app, net } from "electron";
 import * as Effect from "effect/Effect";
 import {
   checkArtaiUpdate,
@@ -14,6 +14,8 @@ import {
   type ArtaiInstaller,
 } from "@t3tools/shared/artaiUpdates";
 import { compareSemverVersions } from "@t3tools/shared/semver";
+import { startWindowsUpdate } from "./ArtaiWindowsInstaller.ts";
+import { installArtaiMacUpdate } from "./ArtaiMacInstaller.ts";
 import * as Updater from "../electron/ElectronUpdater.ts";
 
 async function verify(file: string, release: ArtaiUpdate) {
@@ -113,8 +115,11 @@ export function makeArtaiUpdater(
         try: async () => {
           if (!downloaded) throw new Error("没有已验证的安装包");
           await verify(downloaded.path, downloaded.release);
-          const error = await shell.openPath(downloaded.path);
-          if (error) throw new Error(error);
+          if (installer === "x64.exe") {
+            await startWindowsUpdate(downloaded.path, dirname(process.execPath));
+          } else {
+            await installArtaiMacUpdate(downloaded.path, downloaded.release.version);
+          }
           app.quit();
         },
         catch: (cause) =>

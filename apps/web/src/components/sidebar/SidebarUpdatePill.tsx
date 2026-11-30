@@ -10,7 +10,6 @@ import { isElectron } from "../../env";
 import { m } from "../../i18n/messages";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { cn } from "../../lib/utils";
-import { ensureLocalApi } from "../../localApi";
 import { useDesktopUpdateState } from "../../state/desktopUpdate";
 import { usePrimaryManagedPolicy } from "../../state/managedPolicy";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -21,7 +20,6 @@ import {
   getDesktopUpdateButtonTooltip,
   getDesktopUpdateDownloadedVersion,
   getDesktopUpdateIdleTooltip,
-  getDesktopUpdateInstallConfirmationMessage,
   installDesktopUpdate,
   isDesktopUpdateButtonDisabled,
   resolveDesktopUpdateButtonAction,
@@ -197,6 +195,12 @@ export async function installLocalUpdate(
   }
 }
 
+export async function applyLocalUpdate(bridge: DesktopBridge, action: "download" | "install") {
+  if (action === "download" && !(await downloadLocalUpdate(bridge, { notifyDownloaded: false })))
+    return false;
+  return installLocalUpdate(bridge);
+}
+
 export function SidebarUpdatePill() {
   return <SidebarUpdateControl />;
 }
@@ -260,15 +264,18 @@ function SidebarUpdateControl() {
     !showUpdateDetails && !showCheckIcon
       ? getDesktopUpdateIdleTooltip(state, updatesDenial, messages)
       : null;
-  const tooltip = runsEverything
-    ? everything.summary
-    : showUpdateDetails
-      ? state
-        ? getDesktopUpdateButtonTooltip(state, messages)
-        : gt("Update available")
-      : showCheckIcon
-        ? gt("Checking for updates…")
-        : (idleTooltip?.title ?? gt("Check for updates"));
+  const tooltip =
+    !runsEverything && state?.status === "available"
+      ? gt("Restart to update")
+      : runsEverything
+        ? everything.summary
+        : showUpdateDetails
+          ? state
+            ? getDesktopUpdateButtonTooltip(state, messages)
+            : gt("Update available")
+          : showCheckIcon
+            ? gt("Checking for updates…")
+            : (idleTooltip?.title ?? gt("Check for updates"));
   const disabled = showCheckIcon
     ? true
     : runsEverything
@@ -305,36 +312,8 @@ function SidebarUpdateControl() {
     if (!bridge || !state) return;
     setIsActionPending(true);
 
-    if (action === "download") {
-      void downloadLocalUpdate(bridge, { notifyDownloaded: true }).finally(() =>
-        setIsActionPending(false),
-      );
-      return;
-    }
-
-    if (action === "install") {
-      let confirmed = false;
-      try {
-        confirmed = await ensureLocalApi().dialogs.confirm(
-          getDesktopUpdateInstallConfirmationMessage(state),
-          { initialFocus: "confirm" },
-        );
-      } catch (error) {
-        setIsActionPending(false);
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: gt("Could not confirm update"),
-            description: thrownErrorMessage(error, m) ?? gt("Update confirmation failed."),
-          }),
-        );
-        return;
-      }
-      if (!confirmed) {
-        setIsActionPending(false);
-        return;
-      }
-      void installLocalUpdate(bridge).finally(() => setIsActionPending(false));
+    if (action === "download" || action === "install") {
+      void applyLocalUpdate(bridge, action).finally(() => setIsActionPending(false));
       return;
     }
 

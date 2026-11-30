@@ -40,15 +40,50 @@ jobs:
       - uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb
         with: { node-version-file: package.json, run-install: false, cache: false }
       - run: vp install --frozen-lockfile
+      - name: 安装较低版本，为实际升级准备原安装目录
+        if: hashFiles('apps/desktop/src/updates/ArtaiWindowsInstaller.ts') != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $installer = Get-ChildItem installer/*.exe
+          $current = [version]::Parse($installer.VersionInfo.FileVersion)
+          $baselineVersion = [version]'0.1.1'
+          if ($current -le $baselineVersion) { throw "升级候选包必须高于基线" }
+          $baseline = Join-Path $env:RUNNER_TEMP 'T3-Code-0.1.1-x64.exe'
+          gh release download artai-v0.1.1 -R OpenX123/t3code -p T3-Code-0.1.1-x64.exe -O $baseline
+          if ($LASTEXITCODE) { throw "未能获取验收基线包" }
+          $expected = gh release view artai-v0.1.1 -R OpenX123/t3code --json assets --jq '.assets[] | select(.name=="T3-Code-0.1.1-x64.exe") | .digest'
+          if (!$expected -or "sha256:$((Get-FileHash $baseline).Hash.ToLower())" -ne $expected) { throw "基线包 SHA-256 不匹配" }
+          $target = Join-Path $env:RUNNER_TEMP 'Artai Installed App'
+          $process = Start-Process $baseline -ArgumentList '/S', "/D=$target" -PassThru -Wait
+          $app = Join-Path $target 'T3Code(Dev).exe'
+          if ($process.ExitCode -ne 0 -or [version](Get-Item $app).VersionInfo.FileVersion -ne $baselineVersion) { throw "基线安装失败" }
       - name: 安装正式候选包并读取旧会话
         shell: pwsh
         run: |
           $installer = Get-ChildItem installer/*.exe
-          $target = Join-Path $env:RUNNER_TEMP 'artai-t3-installed'
+          $target = Join-Path $env:RUNNER_TEMP 'Artai Installed App'
           Get-FileHash $installer.FullName
-          $process = Start-Process $installer.FullName -ArgumentList '/S', "/D=$target" -PassThru -Wait
-          if ($process.ExitCode -ne 0) { throw "安装失败 $($process.ExitCode)" }
-          $app = Join-Path $target 'T3 Code.exe'
+          if (Test-Path apps/desktop/src/updates/ArtaiWindowsInstaller.ts) {
+            node --input-type=module -e 'import {startWindowsUpdate} from "./apps/desktop/src/updates/ArtaiWindowsInstaller.ts"; await startWindowsUpdate(process.argv[1],process.argv[2]);' $installer.FullName $target
+            if ($LASTEXITCODE) { throw "启动静默更新失败" }
+            $appPath = Join-Path $target 'T3Code(Dev).exe'
+            $deadline = (Get-Date).AddMinutes(4)
+            $restarted = $null
+            do {
+              Start-Sleep 2
+              $restarted = Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $appPath }
+            } until ($restarted -or (Get-Date) -gt $deadline)
+            if (!$restarted -or (Get-Item $appPath).VersionInfo.FileVersion -ne $installer.VersionInfo.FileVersion) { throw "未在原目录重启正确版本" }
+            $restarted | Stop-Process -Force
+          } else {
+            $process = Start-Process $installer.FullName -ArgumentList '/S', "/D=$target" -PassThru -Wait
+            if ($process.ExitCode -ne 0) { throw "安装失败 $($process.ExitCode)" }
+          }
+          $app = Get-ChildItem -Path $target -File | Where-Object { $_.Name -in @('T3Code(Dev).exe', 'T3 Code.exe') }
+          if (@($app).Count -ne 1) { throw "无法确定已安装的 T3 客户端" }
+          $app = $app.FullName
           Get-Item $app | Select-Object -ExpandProperty VersionInfo
           node scripts/smoke-desktop-app.ts --executable "$app" --artifacts-dir windows-smoke
       - if: failure()
