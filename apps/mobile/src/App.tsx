@@ -1,4 +1,4 @@
-import { useArtaiSessionRestore } from "./features/connection/ArtaiDevices";
+import { useArtaiSessionRestore } from "./features/connection/artai-session";
 import { installPermissionUpdateNotice } from "./features/connection/permissionUpdateNotice";
 import { installComposerAttachmentUploads } from "./state/composer-attachment-uploads";
 import { installThreadOutboxDelivery } from "./state/threadOutboxDelivery";
