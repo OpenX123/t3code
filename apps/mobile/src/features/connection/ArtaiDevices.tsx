@@ -2,8 +2,14 @@ import { AuthRequest, exchangeCodeAsync, refreshAsync } from "expo-auth-session"
 import { requireOptionalNativeModule } from "expo";
 import * as SecureStore from "expo-secure-store";
 import { useEffect, useState } from "react";
-import { AppState, Button, Text, View } from "react-native";
+import { AppState, View } from "react-native";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { AppText } from "../../components/ui/AppText";
+import { ListRow } from "../../components/ui/ListRow";
+import { ListSection } from "../../components/ui/ListSection";
+import * as Dialog from "../../components/ui/Dialog";
+import { AccountDeviceMap, type AccountDevice } from "./AccountDeviceMap";
+import { removeAccountDevice } from "./artai-device-removal";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { removeArtaiRoutes } from "../../connection/catalog";
 import { useConnectionController } from "./useConnectionController";
@@ -11,6 +17,8 @@ import { useConnectionController } from "./useConnectionController";
 const native = requireOptionalNativeModule<{
   pair(token: string, id: string): Promise<string>;
   refresh(token: string): Promise<void>;
+  routePort(token: string, id: string): Promise<number>;
+  forgetRoute(token: string, id: string): Promise<void>;
   stopRoutes(): Promise<number[]>;
   disconnect(): Promise<void>;
 }>("ArtaiConnect");
@@ -141,8 +149,7 @@ export function useArtaiSessionRestore() {
     };
   }, []);
 }
-type Device = { id: string; name: string; online: boolean };
-async function fetchDevices(auth: string): Promise<Device[]> {
+async function fetchDevices(auth: string): Promise<AccountDevice[]> {
   if (!auth) return [];
   const response = await fetch("https://relay.artai.top/connect/devices?includeOffline=1", {
     headers: { Authorization: "Bearer " + auth },
@@ -156,8 +163,8 @@ export function ArtaiDevices() {
 }
 function AccountDevices() {
   const { connectPairingUrl } = useConnectionController();
-  const [signed, setSigned] = useState(false);
-  const [devices, setDevices] = useState<Device[]>([]);
+  const [signed, setSigned] = useState<boolean | null>(null);
+  const [devices, setDevices] = useState<AccountDevice[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
@@ -167,14 +174,17 @@ function AccountDevices() {
     async function load() {
       try {
         const auth = await token();
+        if (active) setSigned(Boolean(auth));
         const list = await fetchDevices(auth);
         if (active) {
           setError("");
           setDevices(list);
-          setSigned(Boolean(auth));
         }
       } catch {
-        if (active) setError("无法刷新设备，可重试或重新登录");
+        if (active) {
+          setSigned((previous) => previous ?? false);
+          setError("无法刷新设备，请重试");
+        }
       }
       if (active) timeout = setTimeout(load, 15000);
     }
@@ -189,33 +199,63 @@ function AccountDevices() {
     setError("");
     try {
       await action();
-      setRevision(revision + 1);
+      setRevision((previous) => previous + 1);
     } catch {
       setError("操作未完成，请重试");
     }
     setBusy(false);
   }
+  function confirmRemoval(device: AccountDevice) {
+    Dialog.confirm({
+      title: "移除设备？",
+      message: device.name + "\n设备 ID：" + device.id,
+      cancelText: "取消",
+      confirmText: "移除",
+      destructive: true,
+      onConfirm: () =>
+        void run(async () => {
+          const auth = await token();
+          await removeAccountDevice(device.id, auth, {
+            routePort: (token, id) => native!.routePort(token, id),
+            forgetRoute: (token, id) => native!.forgetRoute(token, id),
+            removePort: async (port) => {
+              const result = await runAtomCommand(appAtomRegistry, removeArtaiRoutes, [port]);
+              if (result._tag !== "Success") throw new Error("未能清除设备连接");
+            },
+            request: fetch,
+          });
+          setDevices((current) => current.filter((item) => item.id !== device.id));
+        }),
+    });
+  }
   return (
-    <View>
-      <Button
-        disabled={busy}
-        title={signed ? "退出艺用智能账号" : "登录艺用智能"}
-        onPress={() => void run(signed ? logout : login)}
-      />
-      {devices.map((d) => (
-        <Button
-          key={d.id}
-          disabled={!d.online || busy}
-          title={d.name + (d.online ? " · 在线" : " · 离线")}
-          onPress={() =>
+    <View className="mb-5 gap-4">
+      <ListSection title="艺用智能账号">
+        <ListRow
+          icon="person.crop.circle"
+          label={signed === null ? "正在检查账号…" : signed ? "退出艺用智能账号" : "登录艺用智能"}
+          disabled={busy || signed === null}
+          onPress={() => void run(signed ? logout : login)}
+        />
+      </ListSection>
+      {signed ? (
+        <AccountDeviceMap
+          devices={devices}
+          busy={busy}
+          onRemove={confirmRemoval}
+          onConnect={(device) =>
             void run(async () => {
-              const result = await connectPairingUrl(await native!.pair(await token(), d.id));
+              const result = await connectPairingUrl(await native!.pair(await token(), device.id));
               if (result._tag !== "Success") throw new Error("设备连接失败");
             })
           }
         />
-      ))}
-      {error ? <Text>{error}</Text> : null}
+      ) : null}
+      {error ? (
+        <AppText accessibilityRole="alert" className="text-danger-foreground">
+          {error}
+        </AppText>
+      ) : null}
     </View>
   );
 }

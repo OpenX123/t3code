@@ -166,6 +166,18 @@ function environmentsRow(label: string, count: number): SettingsListRow {
 }
 
 function SettingsList(props: { readonly connections: readonly SettingsListRow[] }) {
+  const connections: readonly SettingsListRow[] =
+    Platform.OS === "android"
+      ? [
+          {
+            id: "SettingsAccountDevices",
+            icon: "desktopcomputer",
+            label: "设备互联",
+            target: "SettingsAccountDevices",
+          },
+          ...props.connections,
+        ]
+      : props.connections;
   const gt = useGT();
   const m = useMessages();
   // UIKit's scroll-edge material takes the scroll view's own color; like the chat list, match
@@ -180,11 +192,7 @@ function SettingsList(props: { readonly connections: readonly SettingsListRow[] 
   const overflowRows = useOverflowRows();
   const indexSections = useSettingsIndexSections();
   const sections = filterSettingsSections(
-    [
-      { rows: overflowRows },
-      { title: gt("Connections"), rows: props.connections },
-      ...indexSections,
-    ],
+    [{ rows: overflowRows }, { title: gt("Connections"), rows: connections }, ...indexSections],
     query,
     m,
   );

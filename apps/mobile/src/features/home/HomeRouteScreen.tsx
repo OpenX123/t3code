@@ -154,7 +154,12 @@ export function HomeRouteScreen() {
     return (
       <WorkspaceListEmptyDetail
         hasConnections={catalogState.hasConnections}
-        onAddConnection={() => openSettings(navigation, "SettingsEnvironmentNew")}
+        onAddConnection={() =>
+          openSettings(
+            navigation,
+            Platform.OS === "android" ? "SettingsAccountDevices" : "SettingsEnvironmentNew",
+          )
+        }
         onStartNewTask={startNewTask}
       />
     );
@@ -191,7 +196,12 @@ export function HomeRouteScreen() {
         <HomeScreen
           catalogState={catalogState}
           environments={environments}
-          onAddConnection={() => openSettings(navigation, "SettingsEnvironmentNew")}
+          onAddConnection={() =>
+            openSettings(
+              navigation,
+              Platform.OS === "android" ? "SettingsAccountDevices" : "SettingsEnvironmentNew",
+            )
+          }
           onArchiveThread={archiveThread}
           onDeleteThread={confirmDeleteThread}
           onSettleThread={settleThread}

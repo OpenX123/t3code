@@ -121,6 +121,15 @@ func (b *bridge) host(ctx context.Context) {
 		}
 	}
 }
+func (b *bridge) forget(id string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if listener := b.listeners[id]; listener != nil {
+		listener.Close()
+		delete(b.listeners, id)
+	}
+}
+
 func (b *bridge) forward(ctx context.Context, id string, l net.Listener) {
 	for {
 		c, e := l.Accept()
@@ -222,6 +231,8 @@ func desktop(hosting bool) {
 					res.Body.Close()
 				}
 			}()
+		case "forget":
+			b.forget(c.ID)
 		case "minted":
 			b.mintMu.Lock()
 			if reply := b.grants[c.Req]; reply != nil {

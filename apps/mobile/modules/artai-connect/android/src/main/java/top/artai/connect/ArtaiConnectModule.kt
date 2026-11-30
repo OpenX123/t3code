@@ -80,6 +80,20 @@ class ArtaiConnectModule : Module() {
     }
   }
 
+  @Synchronized private fun routePort(token: String, id: String): Int {
+    connect(token, false)
+    return routes().optInt(id, 0)
+  }
+
+  @Synchronized private fun forgetRoute(token: String, id: String) {
+    connect(token, false)
+    val saved = routes()
+    if (!saved.has(id)) return
+    if (process?.isAlive == true) send(JSONObject().put("op", "forget").put("id", id))
+    saved.remove(id)
+    check(preferences.edit().putString(owner, saved.toString()).commit())
+  }
+
   @Synchronized private fun stopRoutes(): List<Int> {
     close()
     return preferences.all.values.filterIsInstance<String>().flatMap { raw ->
@@ -98,6 +112,8 @@ class ArtaiConnectModule : Module() {
     Name("ArtaiConnect")
     AsyncFunction("pair") { token: String, id: String -> pair(token, id) }
     AsyncFunction("refresh") { token: String -> connect(token, false) }
+    AsyncFunction("routePort") { token: String, id: String -> routePort(token, id) }
+    AsyncFunction("forgetRoute") { token: String, id: String -> forgetRoute(token, id) }
     AsyncFunction("stopRoutes") { stopRoutes() }
     AsyncFunction("disconnect") { disconnect() }
     OnDestroy { close() }
