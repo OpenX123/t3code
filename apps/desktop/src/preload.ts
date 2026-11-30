@@ -110,6 +110,7 @@ contextBridge.exposeInMainWorld("desktopBridge", {
         platformAccount: {
           status: () => ipcRenderer.invoke(IpcChannels.PLATFORM_STATUS),
           login: () => ipcRenderer.invoke(IpcChannels.PLATFORM_LOGIN),
+          pair: (id: string) => ipcRenderer.invoke(IpcChannels.PLATFORM_PAIR, id),
           connect: (id: string) => ipcRenderer.invoke(IpcChannels.PLATFORM_CONNECT, id),
           remove: (id: string) => ipcRenderer.invoke(IpcChannels.PLATFORM_REMOVE, id),
           logout: () => ipcRenderer.invoke(IpcChannels.PLATFORM_LOGOUT),

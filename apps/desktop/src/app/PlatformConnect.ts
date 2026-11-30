@@ -26,6 +26,26 @@ let child: NodeChildProcess.ChildProcessWithoutNullStreams | undefined;
 let retry: NodeJS.Timeout | undefined;
 let access = "";
 let routes: Record<string, number> = {};
+let accountId: string | undefined;
+const listening = new Map<string, number>();
+let nextPair = 0;
+const pendingPairs = new Map<
+  number,
+  {
+    id: string;
+    resolve: (url: string) => void;
+    reject: (error: Error) => void;
+    timeout: NodeJS.Timeout;
+  }
+>();
+function cancelPairs() {
+  for (const pending of pendingPairs.values()) {
+    clearTimeout(pending.timeout);
+    pending.reject(new Error("设备连接组件已断开"));
+  }
+  pendingPairs.clear();
+  listening.clear();
+}
 const forgottenDevices = new Set<string>();
 let busy = false;
 let loginAttempt: AbortController | undefined;
@@ -130,6 +150,8 @@ function stop() {
   clearTimeout(restart);
   restart = undefined;
   restartDelay = 1000;
+  cancelPairs();
+  accountId = undefined;
   forgottenDevices.clear();
   child?.stdin.end();
   child = undefined;
@@ -153,6 +175,7 @@ function startHelper() {
   proc.stderr.resume();
   const disconnected = () => {
     if (child !== proc) return;
+    cancelPairs();
     child = undefined;
     restart = setTimeout(() => {
       restart = undefined;
@@ -187,21 +210,39 @@ function startHelper() {
           });
           if (!res.ok) throw new Error("配对凭证申请失败");
           credential = (await res.json()).credential;
+        } catch {
+          // 对端会从空凭据收到明确失败，自动发现稍后重试。
         } finally {
           if (child === proc) send({ op: "minted", req: msg.req, credential });
         }
-      } else if (msg.op === "paired") {
-        if (forgottenDevices.has(msg.id)) {
-          send({ op: "forget", id: msg.id });
-          return;
+      } else if (msg.op === "listening") {
+        if (routes[msg.id] === msg.port && !forgottenDevices.has(msg.id))
+          listening.set(msg.id, msg.port);
+      } else if (msg.op === "paired" || msg.op === "error") {
+        const pending = pendingPairs.get(msg.req);
+        if (forgottenDevices.has(msg.id)) send({ op: "forget", id: msg.id });
+        if (!pending || pending.id !== msg.id) return;
+        pendingPairs.delete(msg.req);
+        clearTimeout(pending.timeout);
+        try {
+          if (msg.op === "error" || forgottenDevices.has(msg.id)) throw new Error("设备配对失败");
+          const url = new URL(msg.url);
+          if (
+            url.protocol !== "http:" ||
+            url.hostname !== "127.0.0.1" ||
+            Number(url.port) < 1024 ||
+            !new URLSearchParams(url.hash.slice(1)).get("token")
+          )
+            throw new Error("中继返回的配对地址无效");
+          routes[msg.id] = Number(url.port);
+          listening.set(msg.id, Number(url.port));
+          saveRoutes();
+          pending.resolve(url.href);
+        } catch (err) {
+          pending.reject(err instanceof Error ? err : new Error("未能保存设备配对"));
         }
-        routes[msg.id] = Number(new URL(msg.url).port);
-        saveRoutes();
-        await current.open(buildPairingAppLink(msg.url));
       } else if (msg.op === "route-unavailable") {
-        await notify("原设备的本机端口不可用，请在在线设备中重新选择该电脑。");
-      } else if (msg.op === "error") {
-        await notify("设备配对失败，请重新连接。");
+        listening.delete(msg.id);
       }
     } catch {
       if (child === proc) await notify("设备连接请求未完成，请重试。");
@@ -209,7 +250,27 @@ function startHelper() {
   });
 }
 
+// 端口不是凭据。按签发方返回的账号标识分开保存，以便同账号重新登录时重建历史线路。
+function routeFile(subject: string) {
+  const digest = NodeCrypto.createHash("sha256").update(subject).digest("hex");
+  return NodePath.join(app.getPath("userData"), "platform-routes-" + digest + ".json");
+}
+function subjectOf(token: string): string | undefined {
+  try {
+    const { sub } = JSON.parse(Buffer.from(token.split(".")[1] ?? "", "base64url").toString());
+    return typeof sub === "string" && sub.length ? sub : undefined;
+  } catch {
+    return undefined;
+  }
+}
+function writeRouteCache() {
+  if (!accountId) return;
+  const path = routeFile(accountId);
+  NodeFS.writeFileSync(path + ".tmp", JSON.stringify(routes), { mode: 0o600 });
+  NodeFS.renameSync(path + ".tmp", path);
+}
 function saveRoutes() {
+  writeRouteCache();
   const store = credentials();
   NodeFS.writeFileSync(
     store + ".tmp",
@@ -229,6 +290,29 @@ function installationId(previous?: string) {
 
 function activate(tokens: Tokens, id: string) {
   if (!safeStorage.isEncryptionAvailable()) throw new Error("系统钥匙串不可用");
+  const subject = subjectOf(tokens.access_token);
+  if (subject && subject !== accountId) {
+    const path = routeFile(subject);
+    if (NodeFS.existsSync(path)) {
+      try {
+        const cached = JSON.parse(NodeFS.readFileSync(path, "utf8"));
+        routes = Object.fromEntries(
+          Object.entries(cached).filter(
+            ([id, port]) =>
+              /^[0-9a-f-]{36}$/i.test(id) &&
+              typeof port === "number" &&
+              Number.isInteger(port) &&
+              port >= 1024 &&
+              port <= 65535,
+          ),
+        ) as Record<string, number>;
+      } catch {
+        // 缓存损坏时保留凭据中的线路，由自动发现恢复。
+      }
+    }
+    accountId = subject;
+    writeRouteCache();
+  }
   const file = credentials();
   NodeFS.writeFileSync(
     file + ".tmp",
@@ -348,7 +432,11 @@ export async function loginPlatformAccount() {
   }
 }
 
-export async function platformStatus() {
+export async function platformStatus(allowRefresh = true): Promise<{
+  signedIn: boolean;
+  accountId?: string;
+  devices: { id: string; name: string; online: boolean; localPort?: number }[];
+}> {
   const current = generation;
   const empty = { signedIn: false, devices: [] };
   if (!config || !NodeFS.existsSync(credentials())) return empty;
@@ -359,6 +447,10 @@ export async function platformStatus() {
     signal: AbortSignal.timeout(10000),
   });
   if (generation !== current) return empty;
+  if (res.status === 401 && allowRefresh) {
+    await restore();
+    return generation === current ? platformStatus(false) : empty;
+  }
   if (res.status === 403) {
     invalidate();
     routes = {};
@@ -370,20 +462,40 @@ export async function platformStatus() {
   if (generation !== current) return empty;
   return {
     signedIn: true,
+    ...(accountId ? { accountId } : {}),
     devices: devices
       .filter((item) => item.id !== deviceId)
       .map((item) => ({
         ...item,
         online: item.online ?? true,
-        ...(routes[item.id] ? { localPort: routes[item.id] } : {}),
+        ...(listening.has(item.id) ? { localPort: listening.get(item.id)! } : {}),
       }))
       .sort((a, b) => a.name.localeCompare(b.name)),
   };
 }
 
-export function connectDevice(id: string) {
-  if (!access || !send({ op: "pair", id })) throw new Error("设备连接组件正在重连，请稍后再试。");
+export function pairDevice(id: string): Promise<string> {
+  if (!access || !child || id === deviceId || !/^[0-9a-f-]{36}$/i.test(id))
+    return Promise.reject(new Error("设备连接组件尚未就绪"));
   forgottenDevices.delete(id);
+  const req = ++nextPair;
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      pendingPairs.delete(req);
+      reject(new Error("设备配对超时"));
+    }, 30000);
+    pendingPairs.set(req, { id, resolve, reject, timeout });
+    if (!send({ op: "pair", id, req })) {
+      clearTimeout(timeout);
+      pendingPairs.delete(req);
+      reject(new Error("设备连接组件正在重连"));
+    }
+  });
+}
+
+export async function connectDevice(id: string) {
+  const url = await pairDevice(id);
+  await config?.open(buildPairingAppLink(url));
 }
 
 export async function removePlatformDevice(id: string) {
@@ -404,6 +516,7 @@ export async function removePlatformDevice(id: string) {
   if (!res.ok && res.status !== 404) throw new Error("无法移除设备，请重试。");
   forgottenDevices.add(id);
   send({ op: "forget", id });
+  listening.delete(id);
   delete routes[id];
   saveRoutes();
 }

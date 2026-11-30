@@ -45,6 +45,7 @@ import {
   platformRemove,
   platformLogin,
   platformConnect,
+  platformPair,
   platformLogout,
   getAppBranding,
   getDatabaseMigrationProgress,
@@ -116,6 +117,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(platformRemove);
   yield* ipc.handle(platformLogin);
   yield* ipc.handle(platformConnect);
+  yield* ipc.handle(platformPair);
   yield* ipc.handle(platformLogout);
   yield* ipc.handleSync(getAppBranding);
   yield* ipc.handle(getDatabaseMigrationProgress);

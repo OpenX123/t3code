@@ -149,7 +149,7 @@ func (b *bridge) forward(ctx context.Context, id string, l net.Listener) {
 		}()
 	}
 }
-func (b *bridge) pair(ctx context.Context, id string) error {
+func (b *bridge) pair(ctx context.Context, id string, req uint64) error {
 	c, e := b.dial(ctx, "connect", id)
 	if e != nil {
 		return e
@@ -180,7 +180,7 @@ func (b *bridge) pair(ctx context.Context, id string) error {
 	if e != nil {
 		return e
 	}
-	emit(map[string]string{"op": "paired", "id": id, "url": "http://" + l.Addr().String() + "/#token=" + url.QueryEscape(cred)})
+	emit(map[string]any{"op": "paired", "req": req, "id": id, "url": "http://" + l.Addr().String() + "/#token=" + url.QueryEscape(cred)})
 	return nil
 }
 func desktop(hosting bool) {
@@ -206,6 +206,7 @@ func desktop(hosting bool) {
 		l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
 		if err == nil {
 			b.listeners[id] = l
+			emit(map[string]any{"op": "listening", "id": id, "port": port})
 			go b.forward(ctx, id, l)
 		} else {
 			emit(map[string]string{"op": "route-unavailable", "id": id})
@@ -241,11 +242,11 @@ func desktop(hosting bool) {
 			}
 			b.mintMu.Unlock()
 		case "pair":
-			go func(id string) {
-				if err := b.pair(ctx, id); err != nil {
-					emit(map[string]string{"op": "error", "message": "设备配对失败，请重新连接。"})
+			go func(id string, req uint64) {
+				if err := b.pair(ctx, id, req); err != nil {
+					emit(map[string]any{"op": "error", "req": req, "id": id, "message": "设备配对失败，请重新连接。"})
 				}
-			}(c.ID)
+			}(c.ID, c.Req)
 		}
 	}
 }

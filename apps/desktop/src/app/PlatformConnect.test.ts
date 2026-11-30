@@ -225,3 +225,42 @@ it("仅在远端移除成功后清理对应设备的监听配置", async () => {
   );
   expect(JSON.parse(NodeFS.readFileSync(file(), "utf8")).routes).toEqual({ b: 1002 });
 });
+
+it("受信配对按请求返回到调用者；端口留给同一账号，组件重启时以监听成功为准", async () => {
+  const id = "98653242-1263-4040-8618-643959f8588e";
+  const subject = "account-a";
+  const token =
+    "header." + Buffer.from(JSON.stringify({ sub: subject })).toString("base64url") + ".sig";
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) =>
+      url.endsWith("/token")
+        ? Response.json({ access_token: token, refresh_token: "next", expires_in: 600 })
+        : Response.json([{ id, name: "Windows", online: true }]),
+    ),
+  );
+  const platform = await import("./PlatformConnect.ts");
+  platform.setupPlatformConnect(config);
+  await vi.waitFor(() => expect(mocks.spawn).toHaveBeenCalledTimes(1));
+  const proc = mocks.spawn.mock.results[0]!.value;
+  const pending = platform.pairDevice(id);
+  const url = "http://127.0.0.1:63872/#token=grant";
+  proc.stdout.write(JSON.stringify({ op: "paired", req: 1, id, url }) + "\n");
+  expect(await pending).toBe(url);
+  expect(config.open).not.toHaveBeenCalled();
+  const status = await platform.platformStatus();
+  expect(status.accountId).toBe(subject);
+  expect(status.devices[0]?.localPort).toBe(63872);
+  const cache = NodeFS.readdirSync(mocks.home).find((name) => name.startsWith("platform-routes-"));
+  expect(JSON.parse(NodeFS.readFileSync(NodePath.join(mocks.home, cache!), "utf8"))).toEqual({
+    [id]: 63872,
+  });
+  proc.emit("exit", 1);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect((await platform.platformStatus()).devices[0]?.localPort).toBeUndefined();
+  const replacement = mocks.spawn.mock.results[1]!.value;
+  replacement.stdout.write(JSON.stringify({ op: "listening", id, port: 63872 }) + "\n");
+  await vi.waitFor(async () =>
+    expect((await platform.platformStatus()).devices[0]?.localPort).toBe(63872),
+  );
+});

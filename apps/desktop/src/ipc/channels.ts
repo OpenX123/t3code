@@ -155,6 +155,7 @@ export const COMPLETE_LEGACY_LOCAL_STORAGE_CHANNEL = "desktop:complete-legacy-lo
 export const PLATFORM_AVAILABLE = "desktop:platform-available";
 export const PLATFORM_STATUS = "desktop:platform-status";
 export const PLATFORM_LOGIN = "desktop:platform-login";
+export const PLATFORM_PAIR = "desktop:platform-pair";
 export const PLATFORM_CONNECT = "desktop:platform-connect";
 export const PLATFORM_REMOVE = "desktop:platform-remove";
 export const PLATFORM_LOGOUT = "desktop:platform-logout";
