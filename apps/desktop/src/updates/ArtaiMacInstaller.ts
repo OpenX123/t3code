@@ -2,7 +2,7 @@
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import { writeFile } from "node:fs";
-import { mkdtemp, readdir, realpath, rm, rmdir } from "node:fs/promises";
+import { mkdtemp, readdir, realpath, rmdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -39,6 +39,15 @@ async function signature(bundle: string) {
   // 早期 fork 使用临时签名。发布资产的来源与 GitHub SHA-256 已在安装入口验证。
   if (/^Signature=adhoc$/m.test(stderr)) return "adhoc";
   throw new Error("无法确认安装包签名。");
+}
+
+export async function verifyMacUpdateArchitecture(executable: string) {
+  // 系统自带的 file 可识别普通和通用 Mach-O，用户无需安装 Xcode 命令行工具。
+  const { stdout } = await exec("/usr/bin/file", ["-bL", executable], {
+    env: { ...process.env, LC_ALL: "C" },
+  });
+  if (!/Mach-O 64-bit executable arm64\b/.test(stdout))
+    throw new Error("安装包缺少 Apple 芯片程序。");
 }
 
 export async function installArtaiMacUpdate(dmgPath: string, version: string) {
@@ -94,11 +103,7 @@ export async function installArtaiMacUpdate(dmgPath: string, version: string) {
       oldSigner !== newSigner
     )
       throw new Error("应用标识、版本或签名不匹配，当前版本已保留。");
-    await exec("/usr/bin/lipo", [
-      "-verify_arch",
-      "arm64",
-      join(candidate, "Contents/MacOS", binary),
-    ]);
+    await verifyMacUpdateArchitecture(join(candidate, "Contents/MacOS", binary));
     const helper = join(destination, "Contents/Resources/platform-connect");
     const flags = process.argv
       .slice(1)
@@ -117,7 +122,8 @@ export async function installArtaiMacUpdate(dmgPath: string, version: string) {
     proc.unref();
     handedOff = true;
   } finally {
-    if (!handedOff) await rm(stage, { recursive: true, force: true });
+    // Electron 将 .asar 当作目录，交给系统工具删除我们刚刚创建的临时目录。
+    if (!handedOff) await exec("/bin/rm", ["-rf", stage]).catch(() => {});
   }
 }
 
