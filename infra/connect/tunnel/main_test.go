@@ -75,7 +75,8 @@ func TestDeviceManagement(t *testing.T) {
 	}
 	checkHTTP(t, r, "GET", root, desktop, 403)
 	checkHTTP(t, r, "DELETE", root+"/"+id, other, 404)
-	checkHTTP(t, r, "DELETE", root+"/"+id, owner, 204)
+	checkHTTP(t, r, "DELETE", root+"/"+id, desktop, 204)
+	checkHTTP(t, r, "DELETE", root+"/"+id, desktop, 403)
 	if _, _, err = ws.Read(ctx); err == nil || ctx.Err() != nil {
 		t.Fatal("host connection should close on revocation")
 	}

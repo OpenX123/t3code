@@ -139,7 +139,7 @@ func (r *relay) registeredDevices(sub string) []registeredDevice {
 	return list
 }
 
-func (r *relay) manage(w http.ResponseWriter, q *http.Request, sub string) {
+func (r *relay) manage(w http.ResponseWriter, q *http.Request, sub string, cl claims) {
 	w.Header().Set("Cache-Control", "no-store")
 	const root = "/connect/manage/devices"
 	if q.URL.Path == root && q.Method == "GET" {
@@ -154,6 +154,11 @@ func (r *relay) manage(w http.ResponseWriter, q *http.Request, sub string) {
 		return
 	}
 	r.mu.Lock()
+	if cl.Client == "t3-desktop" && r.registry.users[sub].Revoked[cl.SID] {
+		r.mu.Unlock()
+		http.Error(w, "revoked session", 403)
+		return
+	}
 	_, err := r.registry.revoke(sub, id)
 	if errors.Is(err, os.ErrNotExist) {
 		r.mu.Unlock()
@@ -240,11 +245,11 @@ func (r *relay) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 		return
 	}
 	if strings.HasPrefix(q.URL.Path, "/connect/manage/") {
-		if cl.Client != "account-console" {
+		if cl.Client != "account-console" && !(cl.Client == "t3-desktop" && q.Method == http.MethodDelete) {
 			http.Error(w, "invalid client", 403)
 			return
 		}
-		r.manage(w, q, sub)
+		r.manage(w, q, sub, cl)
 		return
 	}
 	if cl.Client != "t3-desktop" {
