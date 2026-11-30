@@ -36,6 +36,7 @@ it.each([
   const isArtaiRelease = value === undefined || value === "production";
   const androidPackage = isArtaiRelease ? "top.artai.t3code" : identifier;
   expect(config.android?.package).toBe(androidPackage);
+  expect(config.name).toBe("T3Code(Dev)");
   if (isArtaiRelease) expect(config.scheme).toBe("artai-t3code");
   // HTTPS 线程链接需要域名所有者同时声明对应应用。
   const host = new URL(DEFAULT_HOSTED_APP_URL).host;

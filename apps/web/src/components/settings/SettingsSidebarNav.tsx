@@ -148,7 +148,17 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
   const [compactSearchOpen, setCompactSearchOpen] = useState(false);
   const [activeResultIndex, setActiveResultIndex] = useState(0);
   const searchableItems = useAvailableSettingsSearchItems();
-  const navGroups = settingsNavGroups(useHasSecretProvidersEnvironment());
+  const groups = settingsNavGroups(useHasSecretProvidersEnvironment());
+  const platformAccount = Boolean(window.desktopBridge?.platformAccount);
+  const navGroups = platformAccount
+    ? groups.map((group, index) => ({
+        ...group,
+        paths:
+          index === 0
+            ? ["/settings/connections" as const, ...group.paths]
+            : group.paths.filter((path) => path !== "/settings/connections"),
+      }))
+    : groups;
   const results = searchSettings(query, searchableItems, m);
   const isSearching = query.trim().length > 0;
   const hasResults = results.length > 0;
@@ -429,7 +439,9 @@ export function SettingsSidebarNav({ pathname }: { pathname: string }) {
                                       !compactSearchOpen && "max-md:sr-only",
                                     )}
                                   >
-                                    {m(SETTINGS_NAV_LABELS[to])}
+                                    {platformAccount && to === "/settings/connections"
+                                      ? gt("设备互联")
+                                      : m(SETTINGS_NAV_LABELS[to])}
                                   </span>
                                 </SidebarMenuButton>
                               </SidebarMenuItem>

@@ -2798,8 +2798,8 @@ export function resolvePackageManagerUserAgent(packageManager: string): string {
   return `${trimmed.slice(0, versionSeparator)}/${trimmed.slice(versionSeparator + 1)}`;
 }
 
-export function resolveDesktopProductName(version: string): string {
-  return resolveDesktopUpdateChannel(version) === "nightly" ? "T3 Code (Nightly)" : "T3 Code";
+export function resolveDesktopProductName(_version: string): string {
+  return "T3Code(Dev)";
 }
 
 export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
