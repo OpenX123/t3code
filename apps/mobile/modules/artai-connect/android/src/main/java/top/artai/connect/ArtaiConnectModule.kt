@@ -69,7 +69,8 @@ class ArtaiConnectModule : Module() {
       connect(token, true)
       send(JSONObject().put("op", "pair").put("id", id))
       var event = JSONObject(checkNotNull(reader?.readLine()))
-      while (event.optString("op") == "route-unavailable") {
+      // 冷启动会先收到每个已保存端口的恢复结果，再收到当前请求的配对回复。
+      while (event.optString("op") in setOf("listening", "route-unavailable")) {
         event = JSONObject(checkNotNull(reader?.readLine()))
       }
       check(event.optString("op") == "paired" && event.optString("id") == id)
