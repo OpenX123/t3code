@@ -3,6 +3,7 @@ import { useGT } from "gt-react";
 import { useState, useSyncExternalStore } from "react";
 import { Button } from "../ui/button";
 import { SettingsRow } from "./settingsLayout";
+import { connectAccountDevice } from "../../connection/accountRelay";
 import { requestConfirmDialog } from "~/confirmDialog";
 
 type Account = NonNullable<DesktopBridge["platformAccount"]>;
@@ -151,7 +152,15 @@ export function PlatformDeviceRow({
             size="sm"
             variant="outline"
             disabled={platform.busy || !device.online}
-            onClick={() => void platform.act(() => account.connect(device.id))}
+            onClick={() =>
+              void platform.act(async () => {
+                if (account.pair && platform.status?.accountId) {
+                  await connectAccountDevice(account, platform.status.accountId, device.id);
+                } else {
+                  await account.connect(device.id);
+                }
+              })
+            }
           >
             {gt("连接")}
           </Button>

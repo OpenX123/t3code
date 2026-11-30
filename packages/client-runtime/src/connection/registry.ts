@@ -111,7 +111,11 @@ export class EnvironmentRegistry extends Context.Service<
      */
     readonly register: (
       registration: ConnectionRegistration,
-      options?: { readonly knownAddressOnly?: boolean; readonly useRegistrationLabel?: boolean },
+      options?: {
+        readonly knownAddressOnly?: boolean;
+        readonly useRegistrationLabel?: boolean;
+        readonly exclusiveRoute?: boolean;
+      },
     ) => Effect.Effect<boolean, Persistence.ConnectionPersistenceError | ConnectionBlockedError>;
     /**
      * Fails when the route would add a new address to a saved user environment. Pairing that does
@@ -580,7 +584,11 @@ export const make = Effect.gen(function* () {
 
   const register = Effect.fn("EnvironmentRegistry.register")(function* (
     registration: ConnectionRegistration,
-    options?: { readonly knownAddressOnly?: boolean; readonly useRegistrationLabel?: boolean },
+    options?: {
+      readonly knownAddressOnly?: boolean;
+      readonly useRegistrationLabel?: boolean;
+      readonly exclusiveRoute?: boolean;
+    },
   ) {
     const registered = connectionRegistrationCatalogEntry(registration);
     const environmentId = registered.target.environmentId;
@@ -610,7 +618,10 @@ export const make = Effect.gen(function* () {
               existing !== sameAddress ||
               connectionRouteId(existing.target) === connectionRouteId(route.target),
           );
-          const next = withRoutes(previous, upsertRoute(routes, route));
+          const next = withRoutes(
+            previous,
+            options?.exclusiveRoute ? [route] : upsertRoute(routes, route),
+          );
           if (next.addressesChanged) {
             yield* forgetRoutingTrust(environmentId, "register-connection");
           }

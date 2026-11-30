@@ -74,6 +74,13 @@ export class ConnectionOnboarding extends Context.Service<
       EnvironmentId,
       ConnectionAttemptError | Persistence.ConnectionPersistenceError
     >;
+    readonly registerAccountRelayPairing: (input: {
+      readonly pairingUrl: string;
+      readonly expectedEnvironmentId?: EnvironmentId;
+    }) => Effect.Effect<
+      EnvironmentId,
+      ConnectionAttemptError | Persistence.ConnectionPersistenceError
+    >;
     readonly registerSsh: (
       input: SshConnectionInput,
     ) => Effect.Effect<
@@ -124,8 +131,14 @@ function differentMachineError(label: string) {
 
 export const preparePairingRegistration = Effect.fn(
   "clientRuntime.connection.onboarding.preparePairingRegistration",
-)(function* (input: PairingConnectionInput) {
+)(function* (input: PairingConnectionInput, accountRelay = false) {
   const target = yield* resolvePairingTarget(input);
+  if (accountRelay && !/^http:\/\/127\.0\.0\.1:[0-9]+\/?$/.test(target.httpBaseUrl)) {
+    return yield* new ConnectionBlockedError({
+      reason: "configuration",
+      detail: "中继配对地址必须是本机转发端口。",
+    });
+  }
   const presentation = yield* ClientCapabilities.ClientPresentation;
   const descriptor = yield* fetchRemoteEnvironmentDescriptor({
     httpBaseUrl: target.httpBaseUrl,
@@ -153,7 +166,7 @@ export const preparePairingRegistration = Effect.fn(
     }),
   };
   // The registry checks again under its lease; this early check keeps a refused code unspent.
-  if (input.expectedEnvironmentId === undefined) {
+  if (!accountRelay && input.expectedEnvironmentId === undefined) {
     const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
     yield* registry.assertKnownAddress({ ...route, profile: Option.some(route.profile) });
   }
@@ -212,11 +225,13 @@ export const preparePairingRegistration = Effect.fn(
 
 const registerPairingConnection = Effect.fn(
   "clientRuntime.connection.onboarding.registerPairingConnection",
-)(function* (input: PairingConnectionInput) {
-  const registration = yield* preparePairingRegistration(input);
+)(function* (input: PairingConnectionInput, accountRelay = false) {
+  const registration = yield* preparePairingRegistration(input, accountRelay);
   const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
-  const knownAddressOnly = input.expectedEnvironmentId === undefined;
-  if (!(yield* registry.register(registration, { knownAddressOnly }))) {
+  const knownAddressOnly = !accountRelay && input.expectedEnvironmentId === undefined;
+  if (
+    !(yield* registry.register(registration, { knownAddressOnly, exclusiveRoute: accountRelay }))
+  ) {
     return registration.target.environmentId;
   }
   yield* registry.setCompatibility(registration.target.environmentId, null);
@@ -392,6 +407,14 @@ export const make = Effect.gen(function* () {
     registerPairing: Effect.fnUntraced(
       function* (input) {
         return yield* registerPairingConnection(input);
+      },
+      Effect.provideService(EnvironmentRegistry.EnvironmentRegistry, registry),
+      Effect.provideService(ClientCapabilities.ClientPresentation, presentation),
+      Effect.provideService(HttpClient.HttpClient, httpClient),
+    ),
+    registerAccountRelayPairing: Effect.fnUntraced(
+      function* (input) {
+        return yield* registerPairingConnection(input, true);
       },
       Effect.provideService(EnvironmentRegistry.EnvironmentRegistry, registry),
       Effect.provideService(ClientCapabilities.ClientPresentation, presentation),

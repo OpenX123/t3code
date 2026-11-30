@@ -451,6 +451,37 @@ describe("connection onboarding", () => {
     }).pipe(Effect.provide(layerPairingOnboarding())),
   );
 
+  it.effect("账号中继恢复同一环境时替换旧线路并保留环境身份", () =>
+    Effect.gen(function* () {
+      const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+      const onboarding = yield* Onboarding.ConnectionOnboarding;
+      yield* registerSwitchedOffEnvironment;
+      for (const port of [31001, 31002]) {
+        const url = `http://127.0.0.1:${port}`;
+        const environmentId = yield* onboarding.registerAccountRelayPairing({
+          pairingUrl: url + "/#token=test",
+          ...(port === 31002 ? { expectedEnvironmentId: PAIRED_ENVIRONMENT_ID } : {}),
+        });
+        expect(environmentId).toBe(PAIRED_ENVIRONMENT_ID);
+        const entry = (yield* SubscriptionRef.get(registry.entries)).get(environmentId)!;
+        expect(entry.enabled).toBe(true);
+        expect(connectionRoutes(entry).map(routeHttpBaseUrl)).toEqual([url + "/"]);
+      }
+    }).pipe(Effect.provide(layerPairingOnboarding())),
+  );
+
+  it.effect("中继配对拒绝公网上的配对地址", () =>
+    Effect.gen(function* () {
+      const onboarding = yield* Onboarding.ConnectionOnboarding;
+      const error = yield* onboarding
+        .registerAccountRelayPairing({
+          pairingUrl: "https://example.org/#token=test",
+        })
+        .pipe(Effect.flip);
+      expect(error._tag).toBe("ConnectionBlockedError");
+    }).pipe(Effect.provide(layerPairingOnboarding())),
+  );
+
   it.effect(
     "re-pairs an outdated self-updatable environment so its connection can be rechecked",
     () =>

@@ -30,6 +30,7 @@ import { RelayClientInstallDialog } from "../components/cloud/RelayClientInstall
 import { SshPasswordPromptDialog } from "../components/desktop/SshPasswordPromptDialog";
 import { SnapShotCoordinator } from "../components/desktop/SnapShotCoordinator";
 import { DesktopAppActivationCoordinator } from "../components/desktop/DesktopAppActivationCoordinator";
+import { AccountRelayCoordinator } from "../components/desktop/AccountRelayCoordinator";
 import { DesktopWebLinkCoordinator } from "../components/desktop/DesktopWebLinkCoordinator";
 import { RunningThreadKeepAlive } from "../components/desktop/RunningThreadKeepAlive";
 import { ReopenClosedViewShortcut } from "../components/ReopenClosedViewShortcut";
@@ -196,6 +197,7 @@ function RootRouteBranch() {
         <>
           <DesktopAppActivationCoordinator />
           <DesktopWebLinkCoordinator />
+          <AccountRelayCoordinator />
         </>
       ) : null}
       {isElectron ? <RunningThreadKeepAlive /> : null}
