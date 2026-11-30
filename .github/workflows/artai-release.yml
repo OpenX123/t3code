@@ -38,19 +38,17 @@ jobs:
         run: vp run dist:desktop:${{ matrix.target }} --output-dir artifacts --build-version "$VERSION"
       - if: matrix.ext == 'dmg'
         run: |
-          pkg="artifacts/T3-Code-$VERSION-arm64.pkg"
-          bash scripts/package-artai-mac.sh "artifacts/T3-Code-$VERSION-arm64.dmg" "$pkg" "$VERSION"
-          sudo installer -pkg "$pkg" -target /
-          app="/Applications/T3Code(Dev).app"
+          mount=$(mktemp -d)
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "artifacts/T3-Code-$VERSION-arm64.dmg"
+          trap 'hdiutil detach "$mount"' EXIT
+          app="$RUNNER_TEMP/T3Code(Dev).app"
+          ditto "$mount/T3Code(Dev).app" "$app"
           plist="$app/Contents/Info.plist"
           test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = "$VERSION"
           test "$(plutil -extract CFBundleIdentifier raw "$plist")" = "top.artai.t3code"
           codesign --verify --deep --strict "$app"
           executable=$(plutil -extract CFBundleExecutable raw "$plist")
-          node scripts/smoke-desktop-app.ts --executable "$app/Contents/MacOS/$executable" --artifacts-dir "$RUNNER_TEMP/installed-pkg-smoke"
-      - if: matrix.ext == 'dmg'
-        uses: actions/upload-artifact@v4
-        with: { name: installer-pkg, path: "artifacts/*.pkg", if-no-files-found: error }
+          node scripts/smoke-desktop-app.ts --executable "$app/Contents/MacOS/$executable" --artifacts-dir "$RUNNER_TEMP/installed-dmg-smoke"
       - if: matrix.target == 'android'
         uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '21' }
@@ -102,6 +100,6 @@ jobs:
         run: |
           set -eu
           printf '{"version":"%s"}\n' "${GITHUB_REF_NAME#artai-v}" > artai-update-v1.json
-          sha256sum *.apk *.dmg *.pkg *.exe > SHA256SUMS.txt
+          sha256sum *.apk *.dmg *.exe > SHA256SUMS.txt
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
-            --title "T3 Code ${GITHUB_REF_NAME#artai-v}" --notes 'Windows x64 下载 EXE，Apple 芯片 Mac 初次安装下载 PKG，Android arm64 下载 APK。各端登录同一个艺用智能账号，在设备列表中选择在线电脑。' *.apk *.dmg *.pkg *.exe SHA256SUMS.txt artai-update-v1.json
+            --title "T3 Code ${GITHUB_REF_NAME#artai-v}" --notes 'Windows x64 下载 EXE，Apple 芯片 Mac 初次安装下载 DMG，Android arm64 下载 APK。各端登录同一个艺用智能账号，在设备列表中选择在线电脑。' *.apk *.dmg *.exe SHA256SUMS.txt artai-update-v1.json
