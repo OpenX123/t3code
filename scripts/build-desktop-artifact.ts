@@ -2824,6 +2824,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     productName: resolveDesktopProductName(version),
     ...(process.env.T3CODE_ELECTRON_DIST ? { electronDist: process.env.T3CODE_ELECTRON_DIST } : {}),
     artifactName: "T3-Code-${version}-${arch}.${ext}",
+    ...(process.env.ARTAI_INSTALLER_COMPRESSION === "maximum" ? { compression: "maximum" } : {}),
     electronLanguages: [...DESKTOP_ELECTRON_LANGUAGES],
     // runAsNode stays on: the app starts its server, helpers and the `t3` shim by running this
     // binary as Node, and that mode still accepts inspector flags.
@@ -3878,6 +3879,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
         [
           "build",
           "-trimpath",
+          "-ldflags=-s -w",
           "-o",
           path.join(stageResourcesDir, windows ? "platform-connect.exe" : "platform-connect"),
           ".",

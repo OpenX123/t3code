@@ -44,6 +44,7 @@ import {
   releaseNotesOfOfferedVersion,
 } from "./releaseNotes.ts";
 import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
+import { makeArtaiUpdater } from "./ArtaiInstaller.ts";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import {
   createInitialDesktopUpdateState,
@@ -390,7 +391,7 @@ export const make = Effect.gen(function* () {
   const pool = yield* DesktopBackendPool.DesktopBackendPool;
   const sshEnvironment = yield* DesktopSshEnvironment.DesktopSshEnvironment;
   const desktopState = yield* DesktopState.DesktopState;
-  const electronUpdater = yield* ElectronUpdater.ElectronUpdater;
+  let electronUpdater = yield* ElectronUpdater.ElectronUpdater;
   const electronWindow = yield* ElectronWindow.ElectronWindow;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -1330,6 +1331,19 @@ export const make = Effect.gen(function* () {
 
       const appUpdateYmlConfig = yield* readAppUpdateYml;
       yield* Ref.set(appUpdateYmlConfigRef, appUpdateYmlConfig);
+      const feed = Option.getOrUndefined(appUpdateYmlConfig);
+      if (
+        !mockUpdates &&
+        policy.feedUrl === undefined &&
+        feed?.owner?.toLowerCase() === "openx123" &&
+        feed.repo === "t3code"
+      ) {
+        if (environment.platform === "darwin" && environment.processArch === "arm64") {
+          electronUpdater = makeArtaiUpdater(electronUpdater, environment.appVersion, "arm64.dmg");
+        } else if (environment.platform === "win32" && environment.processArch === "x64") {
+          electronUpdater = makeArtaiUpdater(electronUpdater, environment.appVersion, "x64.exe");
+        }
+      }
 
       const notAppliedVersion = yield* readNotAppliedInstallVersion;
       yield* Ref.set(notAppliedVersionRef, notAppliedVersion);
