@@ -42,6 +42,7 @@ import {
 import {
   platformAvailable,
   platformStatus,
+  platformRemove,
   platformLogin,
   platformConnect,
   platformLogout,
@@ -112,6 +113,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(completeLegacyLocalStorage);
   yield* ipc.handleSync(platformAvailable);
   yield* ipc.handle(platformStatus);
+  yield* ipc.handle(platformRemove);
   yield* ipc.handle(platformLogin);
   yield* ipc.handle(platformConnect);
   yield* ipc.handle(platformLogout);

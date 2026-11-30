@@ -156,6 +156,7 @@ export const PLATFORM_AVAILABLE = "desktop:platform-available";
 export const PLATFORM_STATUS = "desktop:platform-status";
 export const PLATFORM_LOGIN = "desktop:platform-login";
 export const PLATFORM_CONNECT = "desktop:platform-connect";
+export const PLATFORM_REMOVE = "desktop:platform-remove";
 export const PLATFORM_LOGOUT = "desktop:platform-logout";
 export const RESTART_AUDIO_SERVICE_CHANNEL = "desktop:restart-audio-service";
 

@@ -49,6 +49,13 @@ import { useSearchableSetting } from "./settingsSearch";
 import { ConnectDeviceApprovalSettings } from "./ConnectDeviceApprovalSettings";
 import { EnvironmentIconMenu } from "./EnvironmentIconPicker";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
+import { connectionRoutes, routeHttpBaseUrl } from "@t3tools/client-runtime/connection";
+import {
+  PlatformAccountSettings,
+  PlatformDeviceRow,
+  usePlatformAccount,
+  platformEnvironmentId,
+} from "./PlatformAccountSettings";
 import { EnvironmentsMap } from "./EnvironmentsMap";
 import { LinkedEnvironmentsSettings } from "./LinkedEnvironmentsSettings";
 import { addEnvironmentPrefillAtom } from "~/state/linkedThreadView";
@@ -274,6 +281,9 @@ function ConnectionsSettingsContent({
   const gt = useGT();
   const m = useMessages();
   const desktopBridge = window.desktopBridge;
+  const platform = usePlatformAccount(
+    view === "environments" ? desktopBridge?.platformAccount : undefined,
+  );
   const { environments } = useEnvironments();
   const primaryEnvironment = usePrimaryEnvironment();
   const peerLinkHosts = usePeerLinkHosts();
@@ -297,6 +307,18 @@ function ConnectionsSettingsContent({
   const listedEnvironments = savedEnvironments.filter(
     (environment) => !isDesktopLocalConnectionTarget(environment.entry.target),
   );
+  const devices = platform.status?.devices ?? [];
+  const platformDeviceFor = (environment: EnvironmentPresentation) =>
+    devices.find(
+      (device) =>
+        device.localPort &&
+        connectionRoutes(environment.entry).some((route) => {
+          const url = routeHttpBaseUrl(route);
+          return url?.replace(/\/$/, "") === "http://127.0.0.1:" + device.localPort;
+        }),
+    );
+  const pairedDeviceIds = new Set(listedEnvironments.map((entry) => platformDeviceFor(entry)?.id));
+  const discoveredDevices = devices.filter((device) => !pairedDeviceIds.has(device.id));
   const savedUpdateStates = useAtomValue(
     environmentUpdateStatesAtom(
       environmentIdsKey(savedEnvironments.map(({ environmentId }) => environmentId)),
@@ -775,6 +797,11 @@ function ConnectionsSettingsContent({
   const [pendingT3ConnectRemoval, setPendingT3ConnectRemoval] =
     useState<EnvironmentPresentation | null>(null);
   const handleRemoveSavedBackend = async (environment: EnvironmentPresentation) => {
+    const device = platformDeviceFor(environment);
+    if (device) {
+      await platform.remove(device, () => removeSavedBackend(environment));
+      return;
+    }
     if (environment.relayManaged && hasCloudPublicConfig()) {
       setPendingT3ConnectRemoval(environment);
       return;
@@ -1833,6 +1860,7 @@ function ConnectionsSettingsContent({
     <SettingsPageContainer>
       {desktopBridge ? (
         <SettingsSection id="this-app" title={gt("This app")}>
+          <PlatformAccountSettings platform={platform} />
           <LocalEnvironmentSetting />
         </SettingsSection>
       ) : null}
@@ -1880,6 +1908,12 @@ function ConnectionsSettingsContent({
       >
         {environmentsView === "map" ? (
           <EnvironmentsMap
+            accountMachines={discoveredDevices.map((device) => ({
+              environmentId: platformEnvironmentId(device),
+              label: device.name,
+              machine: null,
+              availability: device.online ? "online" : "offline",
+            }))}
             footerId={searchableSetting("linked-environments").id}
             onAddEnvironment={openAddEnvironment}
             renderSavedEnvironment={(environment) =>
@@ -1897,13 +1931,19 @@ function ConnectionsSettingsContent({
                 />
               ) : null
             }
-            renderConnectMachine={(environmentId) => (
-              <CloudRemoteEnvironmentRows
-                only={environmentId}
-                primaryEnvironmentId={primaryEnvironmentId}
-                savedEnvironments={savedEnvironments}
-              />
-            )}
+            renderConnectMachine={(environmentId) => {
+              const device = discoveredDevices.find(
+                (item) => platformEnvironmentId(item) === environmentId,
+              );
+              if (device) return <PlatformDeviceRow device={device} platform={platform} />;
+              return (
+                <CloudRemoteEnvironmentRows
+                  only={environmentId}
+                  primaryEnvironmentId={primaryEnvironmentId}
+                  savedEnvironments={savedEnvironments}
+                />
+              );
+            }}
           />
         ) : (
           <>
@@ -1916,6 +1956,9 @@ function ConnectionsSettingsContent({
                 onRemove={handleRemoveSavedBackend}
                 onAddRoute={openAddRoute}
               />
+            ))}
+            {discoveredDevices.map((device) => (
+              <PlatformDeviceRow key={device.id} device={device} platform={platform} />
             ))}
             <CloudRemoteEnvironmentRows
               primaryEnvironmentId={primaryEnvironmentId}

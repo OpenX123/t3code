@@ -76,6 +76,7 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import {
   buildFleetGraph,
+  type FleetConnectMachineInput,
   anchorFleetView,
   fitFleetLayout,
   fleetCanvasHeight,
@@ -266,7 +267,7 @@ function useConnectMachines() {
   };
 }
 
-function useFleetGraph() {
+function useFleetGraph(accountMachines: readonly FleetConnectMachineInput[]) {
   const gt = useGT();
   const m = useMessages();
   const { environments } = useEnvironments();
@@ -339,14 +340,17 @@ function useFleetGraph() {
   const graph = buildFleetGraph({
     clientLabel: isElectron ? gt("This device") : gt("This browser"),
     environments: inputs,
-    connectMachines: machines
-      .filter((machine) => machine.connectOnly)
-      .map((machine) => ({
-        environmentId: machine.environmentId,
-        label: machine.label,
-        machine: machine.machine,
-        availability: connect.get(machine.environmentId)?.availability ?? "checking",
-      })),
+    connectMachines: [
+      ...accountMachines,
+      ...machines
+        .filter((machine) => machine.connectOnly)
+        .map((machine) => ({
+          environmentId: machine.environmentId,
+          label: machine.label,
+          machine: machine.machine,
+          availability: connect.get(machine.environmentId)?.availability ?? "checking",
+        })),
+    ],
     now: DateTime.makeUnsafe(nowMinute),
   });
   return { graph, environments, connectProblem };
@@ -398,9 +402,12 @@ export function EnvironmentsMap(
   props: Pick<
     FleetDetailsProps,
     "renderSavedEnvironment" | "renderConnectMachine" | "onAddEnvironment"
-  > & { readonly footerId?: string },
+  > & {
+    readonly footerId?: string;
+    readonly accountMachines?: readonly FleetConnectMachineInput[];
+  },
 ) {
-  const { graph, environments, connectProblem } = useFleetGraph();
+  const { graph, environments, connectProblem } = useFleetGraph(props.accountMachines ?? []);
   const [expanded, setExpanded] = useState(NO_STACKS);
   const stacks = fleetStacks(graph, expanded);
   const key = fleetShapeKey(graph, stacks);
@@ -2129,7 +2136,7 @@ const FleetScene = memo(function FleetScene({
               {...focusProps(
                 target,
                 rect,
-                gt("{label}, on your T3 Connect account, not added to this app. {status}", {
+                gt("{label}, on your account, not added to this app. {status}", {
                   label: node.label,
                   status: connectAvailabilityText(node.availability, gt),
                 }),

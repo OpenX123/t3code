@@ -114,7 +114,7 @@ it("启动时打开菜单会复用在途刷新请求", async () => {
   vi.stubGlobal("fetch", fetcher);
   const platform = await import("./PlatformConnect.ts");
   platform.setupPlatformConnect(config);
-  const show = platform.showPlatformDevices();
+  const show = platform.platformStatus();
   expect(fetcher).toHaveBeenCalledTimes(1);
   finish(tokenResponse());
   await show;
@@ -164,7 +164,7 @@ it("配对凭据按请求编号回传，失败也能准确结束对应请求", a
   });
 });
 
-it("侧栏自动发现其他设备并保留离线状态，兼容只返回在线设备的中继", async () => {
+it("设置自动发现其他设备并保留离线状态，兼容只返回在线设备的中继", async () => {
   const fetcher = vi
     .fn()
     .mockResolvedValueOnce(tokenResponse())
@@ -185,4 +185,43 @@ it("侧栏自动发现其他设备并保留离线状态，兼容只返回在线�
       { id: "b", name: "B", online: false },
     ],
   });
+});
+
+it("设备会话被撤销后停止隧道、清除刷新凭据并允许重新登录", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValueOnce(tokenResponse())
+      .mockResolvedValueOnce(new Response(null, { status: 403 })),
+  );
+  const platform = await import("./PlatformConnect.ts");
+  platform.setupPlatformConnect(config);
+  expect(await platform.platformStatus()).toEqual({ signedIn: false, devices: [] });
+  expect(NodeFS.existsSync(file())).toBe(false);
+  expect(mocks.spawn.mock.results[0]!.value.stdin.writableEnded).toBe(true);
+});
+
+it("仅在远端移除成功后清理对应设备的监听配置", async () => {
+  const id = "6789680d-4513-479d-8507-c7639e891f08";
+  NodeFS.writeFileSync(
+    file(),
+    JSON.stringify({ id: "self", refresh: "initial", routes: { [id]: 1001, b: 1002 } }),
+  );
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(tokenResponse())
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }));
+  vi.stubGlobal("fetch", fetcher);
+  const platform = await import("./PlatformConnect.ts");
+  platform.setupPlatformConnect(config);
+  await expect(platform.removePlatformDevice(id)).rejects.toThrow("无法移除");
+  expect(JSON.parse(NodeFS.readFileSync(file(), "utf8")).routes).toEqual({ [id]: 1001, b: 1002 });
+  await platform.removePlatformDevice(id);
+  expect(fetcher).toHaveBeenLastCalledWith(
+    "https://relay.artai.top/connect/manage/devices/" + id,
+    expect.objectContaining({ method: "DELETE", headers: { Authorization: "Bearer access" } }),
+  );
+  expect(JSON.parse(NodeFS.readFileSync(file(), "utf8")).routes).toEqual({ b: 1002 });
 });

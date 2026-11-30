@@ -29,7 +29,11 @@ import { useNowMinute } from "../hooks/useNowMinute";
 import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { useProjects, useServerConfigs, useQuietThreadShells } from "../state/entities";
-import { useConnectedEnvironmentIds, usePrimaryEnvironmentId } from "../state/environments";
+import {
+  useConnectedEnvironmentIds,
+  useEnvironmentIdentities,
+  usePrimaryEnvironmentId,
+} from "../state/environments";
 import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -145,7 +149,11 @@ describe("sidebar project folder new thread", () => {
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
-    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      boringSidebarEnabled: true,
+      sidebarProjectGroupingMode: "repository",
+    });
     const primary = EnvironmentId.make("local");
     const dev1 = EnvironmentId.make("dev1");
     const repositoryIdentity = {
@@ -268,6 +276,28 @@ function threadShell(projectId: ProjectId, index: number): EnvironmentThreadShel
     title: `Thread ${index}`,
   });
 }
+
+it.each([false, true])("会话来源仅在保存多台设备时显示，多机=%s", async (multiple) => {
+  const primary = EnvironmentId.make("local");
+  const local = { environmentId: primary, label: "Studio Mac" };
+  const work = project("ui-check");
+  vi.mocked(useEnvironmentIdentities).mockReturnValue(
+    multiple
+      ? [local, { environmentId: EnvironmentId.make("remote"), label: "ThinkPad" }]
+      : [local],
+  );
+  vi.mocked(useProjects).mockReturnValue([work]);
+  vi.mocked(useQuietThreadShells).mockReturnValue([threadShell(work.id, 0)]);
+  await using screen = await render(
+    <SidebarProvider>
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+    </SidebarProvider>,
+  );
+  await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
+  expect(vi.mocked(SortableThreadRow).mock.lastCall?.[0].environmentLabel).toBe(
+    multiple ? local.label : null,
+  );
+});
 
 describe("sidebar render isolation", () => {
   // regression: #33100 Cmd+J re-rendered every sidebar row, which took hundreds of ms with many threads

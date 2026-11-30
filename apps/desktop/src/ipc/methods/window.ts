@@ -642,7 +642,12 @@ export const platformStatus = DesktopIpc.makeIpcMethod({
   result: Schema.Struct({
     signedIn: Schema.Boolean,
     devices: Schema.Array(
-      Schema.Struct({ id: Schema.String, name: Schema.String, online: Schema.Boolean }),
+      Schema.Struct({
+        id: Schema.String,
+        name: Schema.String,
+        online: Schema.Boolean,
+        localPort: Schema.optionalKey(Schema.Number),
+      }),
     ),
   }),
   handler: () => Effect.promise(PlatformAccount.platformStatus),
@@ -658,6 +663,12 @@ export const platformConnect = DesktopIpc.makeIpcMethod({
   payload: Schema.String,
   result: Schema.Void,
   handler: (id) => Effect.sync(() => PlatformAccount.connectDevice(id)),
+});
+export const platformRemove = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PLATFORM_REMOVE,
+  payload: Schema.String,
+  result: Schema.Void,
+  handler: (id) => Effect.promise(() => PlatformAccount.removePlatformDevice(id)),
 });
 export const platformLogout = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.PLATFORM_LOGOUT,

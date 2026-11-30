@@ -26,6 +26,7 @@ let child: NodeChildProcess.ChildProcessWithoutNullStreams | undefined;
 let retry: NodeJS.Timeout | undefined;
 let access = "";
 let routes: Record<string, number> = {};
+const forgottenDevices = new Set<string>();
 let busy = false;
 let loginAttempt: AbortController | undefined;
 let generation = 0;
@@ -64,14 +65,17 @@ async function exchange(params: Record<string, string>): Promise<Tokens> {
 async function login(): Promise<Tokens> {
   const state = NodeCrypto.randomBytes(32).toString("base64url");
   const verifier = NodeCrypto.randomBytes(48).toString("base64url");
-  const authUrl = buildConnectClerkAuthorizeUrl({
-    authorizationEndpoint: issuer + "/auth",
-    clientId,
-    redirectUri: callback,
-    scopes: ["openid", "profile", "offline_access"],
-    state,
-    challenge: NodeCrypto.createHash("sha256").update(verifier).digest("base64url"),
-  });
+  const authUrl = new URL(
+    buildConnectClerkAuthorizeUrl({
+      authorizationEndpoint: issuer + "/auth",
+      clientId,
+      redirectUri: callback,
+      scopes: ["openid", "profile", "offline_access"],
+      state,
+      challenge: NodeCrypto.createHash("sha256").update(verifier).digest("base64url"),
+    }),
+  );
+  authUrl.searchParams.set("prompt", "login");
   const server = NodeHttp.createServer();
   const attempt = new AbortController();
   loginAttempt = attempt;
@@ -103,7 +107,11 @@ async function login(): Promise<Tokens> {
           .end("登录成功，可以返回桌面应用。");
         resolve(url.searchParams.get("code")!);
       });
-      server.listen(34338, "127.0.0.1", () => void shell.openExternal(authUrl).catch(reject));
+      server.listen(
+        34338,
+        "127.0.0.1",
+        () => void shell.openExternal(authUrl.toString()).catch(reject),
+      );
     });
     return await exchange({
       grant_type: "authorization_code",
@@ -122,6 +130,7 @@ function stop() {
   clearTimeout(restart);
   restart = undefined;
   restartDelay = 1000;
+  forgottenDevices.clear();
   child?.stdin.end();
   child = undefined;
   access = "";
@@ -182,14 +191,12 @@ function startHelper() {
           if (child === proc) send({ op: "minted", req: msg.req, credential });
         }
       } else if (msg.op === "paired") {
+        if (forgottenDevices.has(msg.id)) {
+          send({ op: "forget", id: msg.id });
+          return;
+        }
         routes[msg.id] = Number(new URL(msg.url).port);
-        const store = credentials();
-        NodeFS.writeFileSync(
-          store + ".tmp",
-          safeStorage.encryptString(JSON.stringify({ ...saved(), routes })),
-          { mode: 0o600 },
-        );
-        NodeFS.renameSync(store + ".tmp", store);
+        saveRoutes();
         await current.open(buildPairingAppLink(msg.url));
       } else if (msg.op === "route-unavailable") {
         await notify("原设备的本机端口不可用，请在在线设备中重新选择该电脑。");
@@ -200,6 +207,16 @@ function startHelper() {
       if (child === proc) await notify("设备连接请求未完成，请重试。");
     }
   });
+}
+
+function saveRoutes() {
+  const store = credentials();
+  NodeFS.writeFileSync(
+    store + ".tmp",
+    safeStorage.encryptString(JSON.stringify({ ...saved(), routes })),
+    { mode: 0o600 },
+  );
+  NodeFS.renameSync(store + ".tmp", store);
 }
 
 function installationId(previous?: string) {
@@ -341,6 +358,13 @@ export async function platformStatus() {
     headers: { Authorization: "Bearer " + access },
     signal: AbortSignal.timeout(10000),
   });
+  if (generation !== current) return empty;
+  if (res.status === 403) {
+    invalidate();
+    routes = {};
+    NodeFS.rmSync(credentials(), { force: true });
+    return empty;
+  }
   if (!res.ok) throw new Error("暂时无法获取设备列表");
   const devices = (await res.json()) as { id: string; name: string; online?: boolean }[];
   if (generation !== current) return empty;
@@ -348,38 +372,38 @@ export async function platformStatus() {
     signedIn: true,
     devices: devices
       .filter((item) => item.id !== deviceId)
-      .map((item) => ({ ...item, online: item.online ?? true }))
+      .map((item) => ({
+        ...item,
+        online: item.online ?? true,
+        ...(routes[item.id] ? { localPort: routes[item.id] } : {}),
+      }))
       .sort((a, b) => a.name.localeCompare(b.name)),
   };
 }
 
 export function connectDevice(id: string) {
   if (!access || !send({ op: "pair", id })) throw new Error("设备连接组件正在重连，请稍后再试。");
+  forgottenDevices.delete(id);
 }
 
-export async function showPlatformDevices() {
-  if (busy) return;
+export async function removePlatformDevice(id: string) {
   const current = generation;
-  try {
-    await loginPlatformAccount();
-    if (generation !== current) return;
-    const { devices } = await platformStatus();
-    const list = devices.filter((device) => device.online);
-    if (generation !== current) return;
-    const choice = await dialog.showMessageBox({
-      title: "设备互联",
-      message: list.length ? "选择要连接的电脑" : "当前账号没有其他在线电脑",
-      buttons: [...list.map((d) => d.name), "退出账号", "关闭"],
-      cancelId: list.length + 1,
-      defaultId: list.length + 1,
-    });
-    if (generation !== current) return;
-    if (choice.response < list.length) {
-      connectDevice(list[choice.response]!.id);
-    } else if (choice.response === list.length) {
-      await logoutPlatformAccount();
-    }
-  } catch (err) {
-    if (generation === current) await notify(err instanceof Error ? err.message : "连接失败");
-  }
+  if (!access || performance.now() >= accessExpiresAt) await restore();
+  if (!access || generation !== current) throw expiredSession;
+  if (
+    id === deviceId ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+  )
+    throw new Error("设备标识无效。");
+  const res = await fetch(origin + "/connect/manage/devices/" + encodeURIComponent(id), {
+    method: "DELETE",
+    headers: { Authorization: "Bearer " + access },
+    signal: AbortSignal.timeout(10000),
+  });
+  if (generation !== current) throw expiredSession;
+  if (!res.ok && res.status !== 404) throw new Error("无法移除设备，请重试。");
+  forgottenDevices.add(id);
+  send({ op: "forget", id });
+  delete routes[id];
+  saveRoutes();
 }

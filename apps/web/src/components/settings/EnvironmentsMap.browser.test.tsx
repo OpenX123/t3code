@@ -86,6 +86,22 @@ const renderSettingsMap = () =>
   );
 
 describe("EnvironmentsMap", () => {
+  it("选择原生地图中的离线账号设备会显示对应 ID 的管理操作", async () => {
+    const id = EnvironmentId.make("artai:device-id");
+    await using _screen = await render(
+      <EnvironmentsMap
+        accountMachines={[
+          { environmentId: id, label: "Studio Mac", machine: null, availability: "offline" },
+        ]}
+        onAddEnvironment={() => {}}
+        renderSavedEnvironment={() => null}
+        renderConnectMachine={(selected) => <button type="button">{selected}</button>}
+      />,
+      { router: "/settings/connections" },
+    );
+    await page.getByRole("button", { name: /^Studio Mac/ }).click();
+    await expect.element(page.getByRole("button", { name: id, exact: true })).toBeVisible();
+  });
   it("clears the selection on Esc before Settings closes", async () => {
     await using _screen = await renderSettingsMap();
     const settings = page.getByRole("dialog", { name: "Settings" });

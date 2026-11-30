@@ -1113,10 +1113,11 @@ export interface DesktopBridge {
   readonly platformAccount?: {
     status(): Promise<{
       signedIn: boolean;
-      devices: ReadonlyArray<{ id: string; name: string; online: boolean }>;
+      devices: ReadonlyArray<{ id: string; name: string; online: boolean; localPort?: number }>;
     }>;
     login(): Promise<void>;
     connect(id: string): Promise<void>;
+    remove(id: string): Promise<void>;
     logout(): Promise<void>;
   };
   getAppBranding: () => DesktopAppBranding | null;
