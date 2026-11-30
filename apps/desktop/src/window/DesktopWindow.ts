@@ -1,3 +1,4 @@
+import { acknowledgeArtaiMacUpdate } from "../updates/ArtaiMacInstaller.ts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -1063,6 +1064,7 @@ export const make = Effect.gen(function* () {
       window.webContents.setBackgroundThrottling(true);
       if (persistedSettings.mainWindowMaximized) window.maximize();
       yield* electronWindow.reveal(window);
+      if (environment.platform === "darwin") acknowledgeArtaiMacUpdate();
       yield* dismissConnectingSplash;
     });
     pendingMainReveals.set(window, revealWhenReady);
