@@ -1,5 +1,5 @@
 import { native, getSigned, subscribeSigned, login, logout, token } from "./artai-session";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { View } from "react-native";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { AppText } from "../../components/ui/AppText";
@@ -10,57 +10,21 @@ import { AccountDeviceMap, type AccountDevice } from "./AccountDeviceMap";
 import { removeAccountDevice } from "./artai-device-removal";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { removeArtaiRoutes } from "../../connection/catalog";
-import { useConnectionController } from "./useConnectionController";
-
-async function fetchDevices(auth: string): Promise<AccountDevice[]> {
-  if (!auth) return [];
-  const response = await fetch("https://relay.artai.top/connect/devices?includeOffline=1", {
-    headers: { Authorization: "Bearer " + auth },
-  });
-  if (!response.ok) throw new Error("获取设备列表失败");
-  return response.json();
-}
-
+import { connectDevice, getDevices, refreshDevices, subscribeDevices } from "./artai-discovery";
 export function ArtaiDevices() {
   return native ? <AccountDevices /> : null;
 }
 function AccountDevices() {
-  const { connectPairingUrl } = useConnectionController();
+  const devices = useSyncExternalStore(subscribeDevices, getDevices);
   const signed = useSyncExternalStore(subscribeSigned, getSigned);
-  const [devices, setDevices] = useState<AccountDevice[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [revision, setRevision] = useState(0);
-  useEffect(() => {
-    let active = true;
-    let timeout: ReturnType<typeof setTimeout>;
-    async function load() {
-      try {
-        const auth = await token();
-        const list = await fetchDevices(auth);
-        if (active) {
-          setError("");
-          setDevices(list);
-        }
-      } catch {
-        if (active) {
-          setError("无法刷新设备，请重试");
-        }
-      }
-      if (active) timeout = setTimeout(load, 15000);
-    }
-    void load();
-    return () => {
-      active = false;
-      clearTimeout(timeout);
-    };
-  }, [revision, signed]);
   async function run(action: () => Promise<unknown>) {
     setBusy(true);
     setError("");
     try {
       await action();
-      setRevision((previous) => previous + 1);
+      await refreshDevices();
     } catch {
       setError("操作未完成，请重试");
     }
@@ -85,7 +49,6 @@ function AccountDevices() {
             },
             request: fetch,
           });
-          setDevices((current) => current.filter((item) => item.id !== device.id));
         }),
     });
   }
@@ -104,12 +67,7 @@ function AccountDevices() {
           devices={devices}
           busy={busy}
           onRemove={confirmRemoval}
-          onConnect={(device) =>
-            void run(async () => {
-              const result = await connectPairingUrl(await native!.pair(await token(), device.id));
-              if (result._tag !== "Success") throw new Error("设备连接失败");
-            })
-          }
+          onConnect={(device) => void run(() => connectDevice(device.id))}
         />
       ) : null}
       {error ? (

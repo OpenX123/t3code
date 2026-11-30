@@ -28,6 +28,17 @@ export const connectPairingUrl = createRuntimeCommand(connectionAtomRuntime, {
     ),
 });
 
+export const connectAccountRelay = createRuntimeCommand(connectionAtomRuntime, {
+  label: "mobile:connection:account-relay",
+  execute: (input: {
+    readonly pairingUrl: string;
+    readonly expectedEnvironmentId?: EnvironmentId;
+  }) =>
+    ConnectionOnboarding.ConnectionOnboarding.pipe(
+      Effect.flatMap((onboarding) => onboarding.registerAccountRelayPairing(input)),
+    ),
+});
+
 export const updateBearerConnection = createRuntimeCommand(connectionAtomRuntime, {
   label: "mobile:connection:update-bearer",
   scheduler: onboardingScheduler,

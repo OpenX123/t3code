@@ -14,8 +14,11 @@ class ArtaiConnectModule : Module() {
   private var reader: java.io.BufferedReader? = null
   private var owner = ""
   private var activeToken = ""
+  private var routeGeneration = 0
   private val context get() = checkNotNull(appContext.reactContext)
   private val preferences get() = context.getSharedPreferences("artai-device-routes", Context.MODE_PRIVATE)
+
+  private val bindings get() = context.getSharedPreferences("artai-device-environments", Context.MODE_PRIVATE)
 
   @Synchronized private fun close() {
     process?.destroy()
@@ -53,6 +56,7 @@ class ArtaiConnectModule : Module() {
       val binary = File(context.applicationInfo.nativeLibraryDir, "libartai_connect.so")
       val child = ProcessBuilder(binary.absolutePath, "mobile").start()
       process = child
+      routeGeneration++
       writer = child.outputStream.bufferedWriter()
       reader = child.inputStream.bufferedReader()
       send(JSONObject().put("token", token).put("routes", saved))
@@ -88,6 +92,7 @@ class ArtaiConnectModule : Module() {
   @Synchronized private fun forgetRoute(token: String, id: String) {
     connect(token, false)
     val saved = routes()
+    bindings.edit().remove("$owner:$id").apply()
     if (!saved.has(id)) return
     if (process?.isAlive == true) send(JSONObject().put("op", "forget").put("id", id))
     saved.remove(id)
@@ -112,6 +117,22 @@ class ArtaiConnectModule : Module() {
     Name("ArtaiConnect")
     AsyncFunction("pair") { token: String, id: String -> pair(token, id) }
     AsyncFunction("refresh") { token: String -> connect(token, false) }
+    AsyncFunction("routingState") { token: String ->
+      synchronized(this@ArtaiConnectModule) {
+        connect(token, false)
+        mapOf("generation" to routeGeneration, "ids" to routes().keys().asSequence().toList())
+      }
+    }
+    AsyncFunction("environmentId") { token: String, id: String ->
+      synchronized(this@ArtaiConnectModule) { connect(token, false); bindings.getString("$owner:$id", null) }
+    }
+    AsyncFunction("bindEnvironment") { token: String, id: String, environment: String ->
+      synchronized(this@ArtaiConnectModule) {
+        connect(token, false)
+        check(bindings.getString("$owner:$id", environment) == environment)
+        check(bindings.edit().putString("$owner:$id", environment).commit())
+      }
+    }
     AsyncFunction("routePort") { token: String, id: String -> routePort(token, id) }
     AsyncFunction("forgetRoute") { token: String, id: String -> forgetRoute(token, id) }
     AsyncFunction("stopRoutes") { stopRoutes() }

@@ -9,6 +9,9 @@ import { removeArtaiRoutes } from "../../connection/catalog";
 
 export const native = requireOptionalNativeModule<{
   pair(token: string, id: string): Promise<string>;
+  routingState(token: string): Promise<{ generation: number; ids: string[] }>;
+  environmentId(token: string, id: string): Promise<string | null>;
+  bindEnvironment(token: string, id: string, environment: string): Promise<void>;
   refresh(token: string): Promise<void>;
   routePort(token: string, id: string): Promise<number>;
   forgetRoute(token: string, id: string): Promise<void>;
@@ -41,6 +44,22 @@ let verifiedAt = 0;
 let refreshing: Promise<string> | undefined;
 let generation = 0;
 let clearing = false;
+const pendingRouteTasks = new Set<Promise<unknown>>();
+export async function withAccountRoutes<T>(
+  action: (auth: string, active: () => boolean) => Promise<T>,
+) {
+  const current = generation;
+  const auth = await token();
+  const active = () => current === generation && !clearing && signed === true;
+  if (!auth || !active()) throw new Error("账号当前未登录");
+  const task = action(auth, active);
+  pendingRouteTasks.add(task);
+  try {
+    return await task;
+  } finally {
+    pendingRouteTasks.delete(task);
+  }
+}
 let storingCredential: Promise<void> = Promise.resolve();
 async function save(
   tokens: { accessToken: string; refreshToken?: string; expiresIn?: number },
@@ -130,6 +149,7 @@ async function clearLocalSession() {
   expiry = 0;
   await storingCredential.catch(() => {});
   await SecureStore.deleteItemAsync(key);
+  await Promise.allSettled([...pendingRouteTasks]);
   const ports = await native?.stopRoutes();
   if (ports?.length) {
     const result = await runAtomCommand(appAtomRegistry, removeArtaiRoutes, ports);
