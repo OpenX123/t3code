@@ -15,6 +15,7 @@ const listeners = new Set<() => void>();
 const ready = new Set<string>();
 let routeGeneration = -1;
 const pairing = new Map<string, Promise<void>>();
+const removing = new Map<string, Promise<void>>();
 let syncing: Promise<void> | undefined;
 export const getDevices = () => devices;
 export const subscribeDevices = (listener: () => void) => {
@@ -30,6 +31,7 @@ function publish(next: readonly AccountDevice[]) {
 }
 
 export function connectDevice(id: string) {
+  if (removing.has(id)) return Promise.reject(new Error("设备正在移除。"));
   const previous = pairing.get(id);
   if (previous) return previous;
   const task = withAccountRoutes(async (auth, active) => {
@@ -73,6 +75,18 @@ export function connectDevice(id: string) {
     }
   }).finally(() => pairing.delete(id));
   pairing.set(id, task);
+  return task;
+}
+
+export function withDeviceRemoval(id: string, remove: () => Promise<void>) {
+  const existing = removing.get(id);
+  if (existing) return existing;
+  const task = (async () => {
+    await pairing.get(id)?.catch(() => {});
+    await remove();
+    publish(devices.filter((device) => device.id !== id));
+  })().finally(() => removing.delete(id));
+  removing.set(id, task);
   return task;
 }
 
@@ -121,7 +135,9 @@ export function refreshDevices() {
     }
     for (const id of state.ids) {
       if (!active()) return;
-      if (!next.some((device) => device.id === id)) await forgetLocalRoute(auth, id);
+      if (!next.some((device) => device.id === id)) {
+        await withDeviceRemoval(id, () => forgetLocalRoute(auth, id));
+      }
     }
     for (const id of ready) {
       if (!next.some((device) => device.id === id && device.online)) ready.delete(id);

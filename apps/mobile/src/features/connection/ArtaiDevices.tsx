@@ -21,6 +21,7 @@ import {
   getDevices,
   refreshDevices,
   subscribeDevices,
+  withDeviceRemoval,
 } from "./artai-discovery";
 export function ArtaiDevices() {
   return native ? <AccountDevices /> : null;
@@ -55,7 +56,9 @@ function AccountDevices() {
       onConfirm: () =>
         void run(() =>
           withAccountRoutes(async (auth) => {
-            await removeAccountDevice(device.id, auth, { forgetLocalRoute, request: fetch });
+            await withDeviceRemoval(device.id, () =>
+              removeAccountDevice(device.id, auth, { forgetLocalRoute, request: fetch }),
+            );
           }),
         ),
     });

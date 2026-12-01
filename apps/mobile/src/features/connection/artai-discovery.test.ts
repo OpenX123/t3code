@@ -92,3 +92,21 @@ it("远端撤销后清理旧监听，目录查询失败保留线路，退出期�
   expect(a.run).toHaveBeenCalledTimes(1);
   expect(a.bindEnvironment).not.toHaveBeenCalled();
 });
+
+it("移除设备时等待未完成的配对，并阻止重复发现重新写入绑定", async () => {
+  const discovery = await import("./artai-discovery");
+  const grant = Promise.withResolvers<string>();
+  a.pair.mockReturnValue(grant.promise);
+  const pairing = discovery.connectDevice("office");
+  const remove = vi.fn(async () => {
+    expect(a.bindEnvironment).toHaveBeenCalledWith("authorized", "office", "existing-env");
+    await discovery.forgetLocalRoute("authorized", "office");
+  });
+  const removal = discovery.withDeviceRemoval("office", remove);
+  await expect(discovery.connectDevice("office")).rejects.toThrow("正在移除");
+  expect(remove).not.toHaveBeenCalled();
+  grant.resolve("http://127.0.0.1:12000/#token=test");
+  await Promise.all([pairing, removal]);
+  expect(a.forgetRoute).toHaveBeenCalledWith("authorized", "office");
+  expect(a.pair).toHaveBeenCalledOnce();
+});
