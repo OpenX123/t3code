@@ -25,6 +25,8 @@ type bridge struct {
 	token, id, name, backend string
 	mu                       sync.Mutex
 	listeners                map[string]net.Listener
+	renewMu                  sync.Mutex
+	renewCancel              context.CancelFunc
 	mintMu                   sync.Mutex
 	grants                   map[uint64]chan string
 	nextReq                  uint64
@@ -49,6 +51,57 @@ func (b *bridge) headers() http.Header {
 	h.Set("Authorization", "Bearer "+b.token)
 	return h
 }
+
+func renewRelayToken(ctx context.Context, endpoint, token string, delay time.Duration) {
+	const maxAttempts = 5
+	for attempt := range maxAttempts {
+		if ctx.Err() != nil {
+			return
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, nil)
+		if err != nil {
+			return
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		if res, err := client.Do(req); err == nil {
+			res.Body.Close()
+			status := res.StatusCode
+			if status != http.StatusRequestTimeout && status != http.StatusTooManyRequests &&
+				(status < 500 || status >= 600) {
+				return
+			}
+		}
+		if attempt == maxAttempts-1 {
+			return
+		}
+
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(delay):
+			delay = min(8*time.Second, delay*2)
+		}
+	}
+}
+
+func (b *bridge) refresh(ctx context.Context, endpoint, token string) {
+	b.mu.Lock()
+	b.token = token
+	if b.renewCancel != nil {
+		b.renewCancel()
+	}
+	renewCtx, cancel := context.WithCancel(ctx)
+	b.renewCancel = cancel
+	b.mu.Unlock()
+
+	go func() {
+		defer cancel()
+		b.renewMu.Lock()
+		defer b.renewMu.Unlock()
+		renewRelayToken(renewCtx, endpoint, token, time.Second)
+	}()
+}
+
 func (b *bridge) dial(ctx context.Context, route, id string) (net.Conn, error) {
 	u := "wss://relay.artai.top/connect/" + route + "?" + url.Values{"id": {id}, "name": {b.name}}.Encode()
 	ws, _, err := websocket.Dial(ctx, u, &websocket.DialOptions{HTTPHeader: b.headers()})
@@ -222,16 +275,7 @@ func desktop(hosting bool) {
 		}
 		switch c.Op {
 		case "refresh":
-			b.mu.Lock()
-			b.token = c.Token
-			b.mu.Unlock()
-			go func() {
-				req, _ := http.NewRequestWithContext(ctx, "POST", relayOrigin+"/connect/renew", nil)
-				req.Header = b.headers()
-				if res, e := client.Do(req); e == nil {
-					res.Body.Close()
-				}
-			}()
+			b.refresh(ctx, relayOrigin+"/connect/renew", c.Token)
 		case "forget":
 			b.forget(c.ID)
 		case "minted":

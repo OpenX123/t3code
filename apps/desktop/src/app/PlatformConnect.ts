@@ -14,7 +14,7 @@ const origin = "https://relay.artai.top";
 const issuer = "https://sso.artai.top/realms/t3/protocol/openid-connect";
 const callback = "http://127.0.0.1:34338/callback";
 const clientId = "t3-desktop";
-type Tokens = { access_token: string; refresh_token: string; expires_in: number };
+type Tokens = { access_token: string; refresh_token?: string; expires_in: number };
 type Config = {
   platform: NodeJS.Platform;
   backend: URL;
@@ -288,7 +288,9 @@ function installationId(previous?: string) {
   return id;
 }
 
-function activate(tokens: Tokens, id: string) {
+function activate(tokens: Tokens, id: string, previousRefresh?: string) {
+  const refresh = tokens.refresh_token || previousRefresh;
+  if (!refresh) throw new Error("账号服务未返回刷新凭据。");
   if (!safeStorage.isEncryptionAvailable()) throw new Error("系统钥匙串不可用");
   const subject = subjectOf(tokens.access_token);
   if (subject && subject !== accountId) {
@@ -316,7 +318,7 @@ function activate(tokens: Tokens, id: string) {
   const file = credentials();
   NodeFS.writeFileSync(
     file + ".tmp",
-    safeStorage.encryptString(JSON.stringify({ id, refresh: tokens.refresh_token, routes })),
+    safeStorage.encryptString(JSON.stringify({ id, refresh, routes })),
     { mode: 0o600 },
   );
   NodeFS.renameSync(file + ".tmp", file);
@@ -351,7 +353,7 @@ function restore(): Promise<void> {
       });
       if (generation !== current) return;
       if (!child) routes = session.routes ?? {};
-      activate(tokens, session.id);
+      activate(tokens, session.id, session.refresh);
     } catch (err) {
       if (generation !== current) return;
       if (err === expiredSession) {
@@ -451,11 +453,18 @@ export async function platformStatus(allowRefresh = true): Promise<{
     await restore();
     return generation === current ? platformStatus(false) : empty;
   }
-  if (res.status === 403) {
-    invalidate();
-    routes = {};
-    NodeFS.rmSync(credentials(), { force: true });
-    return empty;
+  if (
+    res.status === 403 &&
+    res.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() === "application/json"
+  ) {
+    const error = await res.json().catch(() => null);
+    if (generation !== current) return empty;
+    if (error?.code === "session_revoked") {
+      invalidate();
+      routes = {};
+      NodeFS.rmSync(credentials(), { force: true });
+      return empty;
+    }
   }
   if (!res.ok) throw new Error("暂时无法获取设备列表");
   const devices = (await res.json()) as { id: string; name: string; online?: boolean }[];

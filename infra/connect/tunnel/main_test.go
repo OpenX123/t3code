@@ -80,7 +80,17 @@ func TestDeviceManagement(t *testing.T) {
 	if _, _, err = ws.Read(ctx); err == nil || ctx.Err() != nil {
 		t.Fatal("host connection should close on revocation")
 	}
-	checkHTTP(t, r, "GET", "/connect/devices", desktop, 403)
+	for _, path := range []string{"/connect/devices", "/connect/devices?includeOffline=1"} {
+		var response struct{ Code string }
+		body := checkHTTP(t, r, "GET", path, desktop, http.StatusForbidden)
+		if err := json.Unmarshal([]byte(body), &response); err != nil || response.Code != "session_revoked" {
+			t.Fatalf("revoked device list response = %q, want session_revoked JSON", body)
+		}
+	}
+	body := checkHTTP(t, r, "GET", "/connect/devices", owner, http.StatusForbidden)
+	if strings.Contains(body, "session_revoked") {
+		t.Fatal("ordinary forbidden response must not imply revocation")
+	}
 	if strings.Contains(checkHTTP(t, r, "GET", root, owner, 200), id) {
 		t.Fatal("revoked device still visible")
 	}

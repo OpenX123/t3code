@@ -141,6 +141,23 @@ it("暂时无法刷新时在令牌有效期内维持已有隧道", async () => {
   expect(fetcher).toHaveBeenCalledTimes(3);
 });
 
+it("续期未返回新刷新令牌时保留并继续使用原令牌", async () => {
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(tokenResponse())
+    .mockResolvedValueOnce(Response.json({ access_token: "new-access", expires_in: 600 }))
+    .mockResolvedValueOnce(tokenResponse());
+  vi.stubGlobal("fetch", fetcher);
+  const platform = await import("./PlatformConnect.ts");
+  platform.setupPlatformConnect(config);
+  await vi.waitFor(() => expect(mocks.spawn).toHaveBeenCalledTimes(1));
+  await vi.advanceTimersByTimeAsync(555_000);
+  expect(JSON.parse(NodeFS.readFileSync(file(), "utf8")).refresh).toBe("renewed");
+  await vi.advanceTimersByTimeAsync(555_000);
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  expect(fetcher.mock.calls[2]?.[1].body.get("refresh_token")).toBe("renewed");
+});
+
 it("配对凭据按请求编号回传，失败也能准确结束对应请求", async () => {
   vi.stubGlobal(
     "fetch",
@@ -193,13 +210,34 @@ it("设备会话被撤销后停止隧道、清除刷新凭据并允许重新登�
     vi
       .fn()
       .mockResolvedValueOnce(tokenResponse())
-      .mockResolvedValueOnce(new Response(null, { status: 403 })),
+      .mockResolvedValueOnce(Response.json({ code: "session_revoked" }, { status: 403 })),
   );
   const platform = await import("./PlatformConnect.ts");
   platform.setupPlatformConnect(config);
   expect(await platform.platformStatus()).toEqual({ signedIn: false, devices: [] });
   expect(NodeFS.existsSync(file())).toBe(false);
   expect(mocks.spawn.mock.results[0]!.value.stdin.writableEnded).toBe(true);
+});
+
+it.each([
+  ["代理禁止访问", () => new Response("<html>Forbidden</html>", { status: 403 })],
+  ["旧版中继拒绝", () => new Response("revoked session\n", { status: 403 })],
+  ["其他中继错误", () => Response.json({ code: "invalid_client" }, { status: 403 })],
+])("%s时保留刷新凭据和隧道，设备列表可以恢复", async (_reason, forbidden) => {
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValueOnce(tokenResponse())
+      .mockResolvedValueOnce(forbidden())
+      .mockResolvedValueOnce(Response.json([])),
+  );
+  const platform = await import("./PlatformConnect.ts");
+  platform.setupPlatformConnect(config);
+  await expect(platform.platformStatus()).rejects.toThrow("暂时无法获取设备列表");
+  expect(JSON.parse(NodeFS.readFileSync(file(), "utf8")).refresh).toBe("renewed");
+  expect(mocks.spawn.mock.results[0]!.value.stdin.writableEnded).toBe(false);
+  expect(await platform.platformStatus()).toEqual({ signedIn: true, devices: [] });
 });
 
 it("仅在远端移除成功后清理对应设备的监听配置", async () => {

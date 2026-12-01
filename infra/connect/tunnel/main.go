@@ -260,6 +260,13 @@ func (r *relay) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 	r.mu.Lock()
 	if r.registry.users[sub].Revoked[cl.SID] {
 		r.mu.Unlock()
+		if q.URL.Path == "/connect/devices" && q.Method == http.MethodGet {
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			json.NewEncoder(w).Encode(map[string]string{"code": "session_revoked"})
+			return
+		}
 		http.Error(w, "revoked session", 403)
 		return
 	}
