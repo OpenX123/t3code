@@ -179,15 +179,22 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
     if (policyRefusal !== undefined) {
       return yield* failWith(policyRefusal);
     }
+    if (input.checkOnly && (capability !== "desktop-managed" || input.channel !== undefined)) {
+      return yield* failWith(
+        "Checking for a desktop app update requires the host's current channel.",
+      );
+    }
     if (capability === "desktop-managed") {
       const unsafeCrossing = input.channel === undefined ? null : crossesTrackUnsafely(input);
       if (unsafeCrossing !== null) return yield* failWith(unsafeCrossing);
       if (desktopAppUpdate.available) {
         return yield* desktopAppUpdate.run(
           reportProgress,
-          input.channel === undefined
-            ? undefined
-            : { channel: input.channel, targetVersion: input.targetVersion },
+          input.channel !== undefined
+            ? { channel: input.channel, targetVersion: input.targetVersion }
+            : input.checkOnly
+              ? { checkOnly: true }
+              : undefined,
         );
       }
       return yield* failWith(

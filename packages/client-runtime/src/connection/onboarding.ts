@@ -45,12 +45,19 @@ import {
 import * as Persistence from "../platform/persistence.ts";
 import * as EnvironmentRegistry from "./registry.ts";
 import { orchestrationProtocolCompatibilityError } from "./compatibility.ts";
-import { connectionRoutes, routeEntry, sshTargetKey } from "./routes.ts";
+import { accountDeviceRouteId, connectionRoutes, routeEntry, sshTargetKey } from "./routes.ts";
 
 export interface PairingConnectionInput {
   readonly pairingUrl?: string;
   readonly host?: string;
   readonly pairingCode?: string;
+  readonly expectedEnvironmentId?: EnvironmentId;
+}
+
+export interface AccountRelayPairingInput {
+  readonly pairingUrl: string;
+  readonly deviceId: string;
+  readonly previousPort?: number;
   readonly expectedEnvironmentId?: EnvironmentId;
 }
 
@@ -75,10 +82,9 @@ export class ConnectionOnboarding extends Context.Service<
       EnvironmentId,
       ConnectionAttemptError | Persistence.ConnectionPersistenceError
     >;
-    readonly registerAccountRelayPairing: (input: {
-      readonly pairingUrl: string;
-      readonly expectedEnvironmentId?: EnvironmentId;
-    }) => Effect.Effect<
+    readonly registerAccountRelayPairing: (
+      input: AccountRelayPairingInput,
+    ) => Effect.Effect<
       EnvironmentId,
       ConnectionAttemptError | Persistence.ConnectionPersistenceError
     >;
@@ -132,7 +138,7 @@ function differentMachineError(label: string) {
 
 export const preparePairingRegistration = Effect.fn(
   "clientRuntime.connection.onboarding.preparePairingRegistration",
-)(function* (input: PairingConnectionInput, accountRelay = false) {
+)(function* (input: PairingConnectionInput, accountRelay?: AccountRelayPairingInput) {
   const target = yield* resolvePairingTarget(input);
   if (accountRelay && !/^http:\/\/127\.0\.0\.1:[0-9]+\/?$/.test(target.httpBaseUrl)) {
     return yield* new ConnectionBlockedError({
@@ -151,7 +157,9 @@ export const preparePairingRegistration = Effect.fn(
   ) {
     return yield* differentMachineError(descriptor.label);
   }
-  const connectionId = bearerConnectionId(descriptor.environmentId, target.httpBaseUrl);
+  const connectionId = accountRelay
+    ? accountDeviceRouteId(descriptor.environmentId, accountRelay.deviceId)
+    : bearerConnectionId(descriptor.environmentId, target.httpBaseUrl);
   const route = {
     target: new BearerConnectionTarget({
       environmentId: descriptor.environmentId,
@@ -226,12 +234,27 @@ export const preparePairingRegistration = Effect.fn(
 
 const registerPairingConnection = Effect.fn(
   "clientRuntime.connection.onboarding.registerPairingConnection",
-)(function* (input: PairingConnectionInput, accountRelay = false) {
+)(function* (input: PairingConnectionInput, accountRelay?: AccountRelayPairingInput) {
   const registration = yield* preparePairingRegistration(input, accountRelay);
   const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
   const knownAddressOnly = !accountRelay && input.expectedEnvironmentId === undefined;
   if (
-    !(yield* registry.register(registration, { knownAddressOnly, exclusiveRoute: accountRelay }))
+    !(yield* registry.register(registration, {
+      knownAddressOnly,
+      ...(accountRelay
+        ? {
+            preferRoute: true,
+            ...(accountRelay.previousPort && accountRelay.expectedEnvironmentId
+              ? {
+                  replaceRouteId: bearerConnectionId(
+                    accountRelay.expectedEnvironmentId,
+                    "http://127.0.0.1:" + accountRelay.previousPort,
+                  ),
+                }
+              : {}),
+          }
+        : {}),
+    }))
   ) {
     return registration.target.environmentId;
   }
@@ -444,7 +467,7 @@ export const make = Effect.gen(function* () {
     ),
     registerAccountRelayPairing: Effect.fnUntraced(
       function* (input) {
-        return yield* registerPairingConnection(input, true);
+        return yield* registerPairingConnection(input, input);
       },
       Effect.provideService(EnvironmentRegistry.EnvironmentRegistry, registry),
       Effect.provideService(ClientCapabilities.ClientPresentation, presentation),

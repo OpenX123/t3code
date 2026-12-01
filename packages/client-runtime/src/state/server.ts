@@ -1183,8 +1183,8 @@ export function createServerEnvironmentAtoms<R, E>(
 
             const supportsProgress =
               currentConfig?.environment.capabilities.serverSelfUpdateProgress === true;
-            const updateResult: ServerSelfUpdateResult = supportsProgress
-              ? yield* Effect.gen(function* () {
+            const requestUpdate = supportsProgress
+              ? Effect.gen(function* () {
                   let receivedProgress = false;
                   const terminal = yield* Ref.make<Option.Option<ServerSelfUpdateResult>>(
                     Option.none(),
@@ -1239,7 +1239,7 @@ export function createServerEnvironmentAtoms<R, E>(
                     accepted,
                   );
                 })
-              : yield* Effect.gen(function* () {
+              : Effect.gen(function* () {
                   const selfUpdateMethod = currentConfig?.environment.capabilities.serverSelfUpdate;
                   const exit = yield* environmentRegistry
                     .run(
@@ -1265,6 +1265,29 @@ export function createServerEnvironmentAtoms<R, E>(
                   }
                   return yield* Effect.failCause(exit.cause);
                 });
+            const updateResult: ServerSelfUpdateResult = yield* requestUpdate.pipe(
+              Effect.catch((error) => {
+                if (
+                  currentConfig?.environment.capabilities.serverSelfUpdate === "desktop-managed" &&
+                  target.input.channel === undefined &&
+                  isServerSelfUpdateError(error)
+                ) {
+                  const version =
+                    /^The T3 Code desktop app on this machine is already up to date on (\S+)\.$/.exec(
+                      error.reason,
+                    )?.[1];
+                  if (version)
+                    return Effect.succeed({
+                      targetVersion: version,
+                      method: "desktop-app" as const,
+                      upToDate: true as const,
+                    });
+                }
+                return Effect.fail(error);
+              }),
+            );
+
+            if (target.input.checkOnly) return updateResult;
 
             if (
               updateResult.method === "desktop-app" &&
@@ -1303,9 +1326,10 @@ export function createServerEnvironmentAtoms<R, E>(
         // A track switch's desktop host already on its track's newest build only saved the
         // track; nothing restarts.
         if (
-          result.method === "desktop-app" &&
-          result.desktopUpdateToken === undefined &&
-          result.targetVersion === fromVersion
+          target.input.checkOnly ||
+          (result.method === "desktop-app" &&
+            result.desktopUpdateToken === undefined &&
+            (result.upToDate === true || result.targetVersion === fromVersion))
         ) {
           atomRegistry.set(stateAtom, IDLE_SERVER_UPDATE_STATE);
           return result;

@@ -391,6 +391,7 @@ export type DesktopHostTelemetryHello = typeof DesktopHostTelemetryHello.Type;
 
 export const DesktopUpdateRemoteOutcome = Schema.Literals([
   "ready-to-install",
+  "available",
   "up-to-date",
   "failed",
 ]);
@@ -483,6 +484,7 @@ export const DesktopTelemetryRequestDesktopUpdate = Schema.Struct({
   version: Schema.Literal(1),
   type: Schema.Literal("requestDesktopUpdate"),
   requestId: TrimmedNonEmptyString,
+  checkOnly: Schema.optionalKey(Schema.Literal(true)),
   /** A track switch: move to this channel first, and install only `targetVersion`. */
   channel: Schema.optionalKey(DesktopUpdateChannelSchema),
   targetVersion: Schema.optionalKey(TrimmedNonEmptyString),

@@ -498,7 +498,7 @@ describe("connection onboarding", () => {
     }).pipe(Effect.provide(layerPairingOnboarding())),
   );
 
-  it.effect("账号中继恢复同一环境时替换旧线路并保留环境身份", () =>
+  it.effect("账号中继换端口后优先连接同一环境并保留用户添加的线路", () =>
     Effect.gen(function* () {
       const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
       const onboarding = yield* Onboarding.ConnectionOnboarding;
@@ -507,12 +507,16 @@ describe("connection onboarding", () => {
         const url = `http://127.0.0.1:${port}`;
         const environmentId = yield* onboarding.registerAccountRelayPairing({
           pairingUrl: url + "/#token=test",
+          deviceId: "office",
           ...(port === 31002 ? { expectedEnvironmentId: PAIRED_ENVIRONMENT_ID } : {}),
         });
         expect(environmentId).toBe(PAIRED_ENVIRONMENT_ID);
         const entry = (yield* SubscriptionRef.get(registry.entries)).get(environmentId)!;
         expect(entry.enabled).toBe(true);
-        expect(connectionRoutes(entry).map(routeHttpBaseUrl)).toEqual([url + "/"]);
+        expect(connectionRoutes(entry).map(routeHttpBaseUrl)).toEqual([
+          url + "/",
+          PAIRED_PROFILE.httpBaseUrl,
+        ]);
       }
     }).pipe(Effect.provide(layerPairingOnboarding())),
   );
@@ -523,6 +527,7 @@ describe("connection onboarding", () => {
       const error = yield* onboarding
         .registerAccountRelayPairing({
           pairingUrl: "https://example.org/#token=test",
+          deviceId: "office",
         })
         .pipe(Effect.flip);
       expect(error._tag).toBe("ConnectionBlockedError");

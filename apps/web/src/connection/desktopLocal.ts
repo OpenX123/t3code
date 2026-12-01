@@ -1,3 +1,4 @@
+import { workspaceRelativeFilePath } from "@t3tools/shared/path";
 import type { ConnectionTarget } from "@t3tools/client-runtime/connection";
 import {
   PRIMARY_LOCAL_ENVIRONMENT_ID,
@@ -24,6 +25,23 @@ export function desktopLocalBackendId(target: ConnectionTarget): string | null {
   return isDesktopLocalConnectionTarget(target)
     ? target.connectionId.slice(DESKTOP_LOCAL_CONNECTION_ID_PREFIX.length)
     : null;
+}
+
+/** 原生选择器返回当前电脑上的路径，远程环境须在自己的文件系统中浏览。 */
+export function workspacePickerBackendId(target: ConnectionTarget | undefined): string | null {
+  if (!target || typeof window === "undefined" || !window.desktopBridge) return null;
+  return target._tag === "PrimaryConnectionTarget"
+    ? PRIMARY_LOCAL_ENVIRONMENT_ID
+    : desktopLocalBackendId(target);
+}
+
+export async function pickWorkspaceFile(backendId: string, cwd: string): Promise<string | null> {
+  const path = await window.desktopBridge?.pickWorkspacePath({
+    backendId,
+    kind: "file",
+    initialPath: cwd,
+  });
+  return path ? (workspaceRelativeFilePath(path, cwd) ?? path) : null;
 }
 
 export type DesktopSecondaryBootstrapsRead =

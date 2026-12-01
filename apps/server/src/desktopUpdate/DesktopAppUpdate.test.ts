@@ -159,6 +159,39 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("desktop app upda
     }),
   );
 
+  it.effect("returns the available build without an install token for a read-only check", () =>
+    Effect.gen(function* () {
+      const { service } = yield* makeHarness({
+        reports: (requestId) => [
+          report(requestId, makeState({ status: "available", availableVersion: "1.2.4" }), {
+            outcome: "available",
+          }),
+        ],
+      });
+      expect(yield* service.run(() => Effect.void, { checkOnly: true })).toEqual({
+        targetVersion: "1.2.4",
+        method: "desktop-app",
+      });
+    }),
+  );
+
+  it.effect("returns current without preparing an install", () =>
+    Effect.gen(function* () {
+      const { service } = yield* makeHarness({
+        reports: (requestId) => [
+          report(requestId, makeState({ status: "up-to-date", currentVersion: "1.2.3" }), {
+            outcome: "up-to-date",
+          }),
+        ],
+      });
+      expect(yield* service.run(() => Effect.void)).toEqual({
+        targetVersion: "1.2.3",
+        method: "desktop-app",
+        upToDate: true,
+      });
+    }),
+  );
+
   it.effect("succeeds without an install when a track switch finds the host current", () =>
     Effect.gen(function* () {
       const { service } = yield* makeHarness({
@@ -173,6 +206,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("desktop app upda
       expect(yield* service.run(() => Effect.void, trackSwitch)).toEqual({
         targetVersion: "1.2.3",
         method: "desktop-app",
+        upToDate: true,
       });
     }),
   );

@@ -117,7 +117,8 @@ type UpdateButtonProps = Pick<ComponentProps<typeof Button>, "variant" | "size" 
 };
 
 export type ServerUpdateOutcome =
-  | { readonly status: "updated" | "skipped" }
+  | { readonly status: "updated" | "up-to-date" | "skipped" }
+  | { readonly status: "available"; readonly version: string }
   | { readonly status: "failed"; readonly message: string };
 
 /** Toasts its success or failure unless `quiet`; never rejects. */
@@ -125,7 +126,7 @@ export function useServerUpdate() {
   const updateServer = useAtomCommand(serverEnvironment.updateServer, { reportFailure: false });
   return async (
     target: ServerUpdateTarget,
-    { quiet = false }: { readonly quiet?: boolean } = {},
+    { quiet = false, checkOnly }: { readonly quiet?: boolean; readonly checkOnly?: true } = {},
   ): Promise<ServerUpdateOutcome> => {
     const { environmentId, serverLabel, selfUpdate, targetVersion } = target;
     const denial = readUpdatesDenial(environmentId);
@@ -149,6 +150,7 @@ export function useServerUpdate() {
       environmentId,
       input: {
         targetVersion,
+        ...(checkOnly ? { checkOnly } : {}),
         ...(target.channel === undefined ? {} : { channel: target.channel }),
         ...(target.targetDatabaseMigration === undefined
           ? {}
@@ -168,6 +170,16 @@ export function useServerUpdate() {
       }
       return { status: "failed", message };
     }
+    if (result.value.upToDate) {
+      if (!quiet) {
+        toastManager.add({
+          type: "success",
+          title: m(msg("{serverLabel} is up to date", { serverLabel })),
+        });
+      }
+      return { status: "up-to-date" };
+    }
+    if (checkOnly) return { status: "available", version: result.value.targetVersion };
     if (!quiet) {
       toastManager.add({
         type: "success",
@@ -299,7 +311,8 @@ export function ServerUpdateAction({
   const gt = useGT();
   const messages = useMessages();
   const isDesktopAppUpdate = selfUpdate === "desktop-managed";
-  const serverVersion = useServerConfigs().get(environmentId)?.environment.serverVersion;
+  const descriptor = useServerConfigs().get(environmentId)?.environment;
+  const serverVersion = descriptor?.serverVersion;
   const sessionStateAtom = environmentSession.sessionStateAtom(environmentId);
   const canUpdate = useAtomValue(sessionStateAtom, canUpdateServer);
   const updatesDenial = managedUpdatesDenial(useManagedPolicy(environmentId), messages);
@@ -349,27 +362,27 @@ export function ServerUpdateAction({
     ) {
       return;
     }
+    const target = { environmentId, serverLabel, selfUpdate, desktopAppUpdate, targetVersion };
     if (isDesktopAppUpdate) {
-      const confirmed =
-        (await requestConfirmDialog(
-          gt(
-            "Update the T3 Code desktop app that runs the {serverLabel}? It will close and relaunch on that machine.",
-            { serverLabel },
-          ),
-          { initialFocus: "confirm" },
-        )) ?? true;
+      let prompt = gt(
+        "Check for updates on {serverLabel}? If an update is available, the desktop app will install it and relaunch.",
+        { serverLabel },
+      );
+      if (channel === undefined && descriptor?.capabilities.desktopAppUpdateCheck) {
+        const result = await update(target, { checkOnly: true });
+        if (result.status !== "available") return;
+        prompt = gt("Install version {version} on {serverLabel}? The desktop app will relaunch.", {
+          version: result.version,
+          serverLabel,
+        });
+      }
+      const confirmed = (await requestConfirmDialog(prompt, { initialFocus: "confirm" })) ?? true;
       if (!confirmed) {
         return;
       }
     }
     if (!canUpdateServer(appAtomRegistry.get(sessionStateAtom))) return;
-    await update({
-      environmentId,
-      serverLabel,
-      selfUpdate,
-      desktopAppUpdate,
-      targetVersion,
-    });
+    await update(target);
   };
 
   if (updatesDenial !== undefined) {

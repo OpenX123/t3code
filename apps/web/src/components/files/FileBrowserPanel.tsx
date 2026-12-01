@@ -9,16 +9,19 @@ import type {
 import type { ContextMenuSource, EnvironmentId, ProjectEntry } from "@t3tools/contracts";
 import { FileTree, useFileTree, useFileTreeSearch, useFileTreeSelector } from "@pierre/trees/react";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
+import { isHostPath } from "@t3tools/shared/path";
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
 import { T, useGT, useMessages } from "gt-react";
-import { ChevronsDownUpIcon, ChevronsUpDownIcon } from "lucide-react";
+import { FolderOpenIcon, ChevronsDownUpIcon, ChevronsUpDownIcon } from "lucide-react";
 import { type Ref, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import { InputGroup, InputGroupInput } from "~/components/ui/input-group";
 import { toastManager } from "~/components/ui/toast";
+import { pickWorkspaceFile, workspacePickerBackendId } from "~/connection/desktopLocal";
+import { useEnvironment } from "~/state/environments";
 import { useComposerHandleContext } from "~/composerHandleContext";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -189,6 +192,8 @@ export default function FileBrowserPanel({
   const messages = useMessages();
   const { resolvedTheme } = useTheme();
   const composerRef = useComposerHandleContext();
+  const environment = useEnvironment(environmentId);
+  const backendId = workspacePickerBackendId(environment?.entry.target);
   const fileContextMenu = useFileContextMenu(environmentId);
   const downloadFile = useFileDownload(environmentId);
   const {
@@ -667,6 +672,33 @@ export default function FileBrowserPanel({
         className="flex h-10 min-h-10 shrink-0 items-center gap-1 border-b border-border/60 bg-background px-2 in-data-[preview-panel-mode=inline]:mb-1 in-data-[preview-panel-mode=inline]:h-9 in-data-[preview-panel-mode=inline]:min-h-9 in-data-[preview-panel-mode=inline]:border-b-transparent"
         data-surface-subheader
       >
+        {backendId && window.desktopBridge?.pickWorkspacePath ? (
+          <SharedTooltipTrigger
+            render={
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                aria-label={gt("Open file")}
+                onClick={() => {
+                  void pickWorkspaceFile(backendId, cwd)
+                    .then((path) => {
+                      if (path)
+                        onOpenFile(
+                          hostFolder && !isHostPath(path) ? joinHostPath(cwd, path) : path,
+                        );
+                    })
+                    .catch(() =>
+                      toastManager.add({ type: "error", title: gt("Unable to open file") }),
+                    );
+                }}
+              />
+            }
+            label={gt("Open file")}
+          >
+            <FolderOpenIcon className="size-3.5" />
+          </SharedTooltipTrigger>
+        ) : null}
         <RefreshFilesButton isPending={isPending} onRefresh={handleRefresh} />
         <FileSearchField
           ref={searchInputRef}

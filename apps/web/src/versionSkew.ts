@@ -86,6 +86,7 @@ export function resolveServerConfigVersionMismatch(
   serverConfig: Pick<ServerConfig, "environment"> | null | undefined,
   resolve: MessageResolver = m,
 ): VersionMismatch | null {
+  if (resolveServerSelfUpdateCapability(serverConfig) === "desktop-managed") return null;
   return resolveVersionMismatch(serverConfig?.environment.serverVersion, APP_VERSION, resolve);
 }
 

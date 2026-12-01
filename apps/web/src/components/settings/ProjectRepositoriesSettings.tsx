@@ -19,6 +19,8 @@ import { FolderIcon, PlusIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { useId, useState } from "react";
 
+import { workspacePickerBackendId } from "../../connection/desktopLocal";
+import { toastManager } from "../ui/toast";
 import { checkProjectAccess, reportProjectFailure } from "../../hooks/useProjectGroupUpdate";
 import type { SidebarProjectGroupMember } from "../../sidebarProjectGrouping";
 import { useEnvironments } from "../../state/environments";
@@ -137,6 +139,30 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
     if (await save({ track: folder }, gt("Failed to add folder"))) setIsAddingFolder(false);
   };
 
+  const chooseFolder = async () => {
+    const backendId = workspacePickerBackendId(environment?.entry.target);
+    const pick = window.desktopBridge?.pickWorkspacePath;
+    if (!backendId || !pick) {
+      setIsAddingFolder(true);
+      return;
+    }
+    const path = await pick({
+      backendId,
+      kind: "directory",
+      initialPath: getBrowseParentPath(member.workspaceRoot) ?? member.workspaceRoot,
+    }).catch(() => {
+      toastManager.add({ type: "error", title: gt("Couldn't open the folder picker") });
+      return null;
+    });
+    if (!path) return;
+    const folder = resolveTrackedFolderInput({
+      query: path,
+      exactEntryPath: path,
+      listedDirectoryPath: null,
+    });
+    if (folder) await addFolder(folder);
+  };
+
   return (
     <>
       <SettingsRow
@@ -147,7 +173,7 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
             size="xs"
             variant="outline"
             disabled={disabled || folders.length >= PROJECT_TRACKED_FOLDERS_MAX}
-            onClick={() => setIsAddingFolder(true)}
+            onClick={() => void chooseFolder()}
           >
             <PlusIcon className="size-3.5" />
             <T>Add folder</T>

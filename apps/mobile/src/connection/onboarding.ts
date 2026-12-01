@@ -30,10 +30,7 @@ export const connectPairingUrl = createRuntimeCommand(connectionAtomRuntime, {
 
 export const connectAccountRelay = createRuntimeCommand(connectionAtomRuntime, {
   label: "mobile:connection:account-relay",
-  execute: (input: {
-    readonly pairingUrl: string;
-    readonly expectedEnvironmentId?: EnvironmentId;
-  }) =>
+  execute: (input: ConnectionOnboarding.AccountRelayPairingInput) =>
     ConnectionOnboarding.ConnectionOnboarding.pipe(
       Effect.flatMap((onboarding) => onboarding.registerAccountRelayPairing(input)),
     ),

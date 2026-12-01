@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off globalFetch:off globalTimers:off -- Electron 主进程的原生适配层负责回调端口、钥匙串和子进程生命周期。
 import { app, BrowserWindow, dialog, shell, safeStorage } from "electron";
 import * as NodeChildProcess from "node:child_process";
+import { artaiRelayIssue } from "@t3tools/shared/artaiRelay";
 import * as NodeCrypto from "node:crypto";
 import * as NodeHttp from "node:http";
 import * as NodeFS from "node:fs";
@@ -28,6 +29,7 @@ let access = "";
 let routes: Record<string, number> = {};
 let accountId: string | undefined;
 const listening = new Map<string, number>();
+const relayIssues = new Map<string, string>();
 let nextPair = 0;
 const pendingPairs = new Map<
   number,
@@ -45,6 +47,7 @@ function cancelPairs() {
   }
   pendingPairs.clear();
   listening.clear();
+  relayIssues.clear();
 }
 const forgottenDevices = new Set<string>();
 let busy = false;
@@ -225,7 +228,12 @@ function startHelper() {
         pendingPairs.delete(msg.req);
         clearTimeout(pending.timeout);
         try {
-          if (msg.op === "error" || forgottenDevices.has(msg.id)) throw new Error("设备配对失败");
+          if (forgottenDevices.has(msg.id)) throw new Error("设备已移除");
+          if (msg.op === "error") {
+            const detail = artaiRelayIssue(msg.code);
+            relayIssues.set(msg.id, detail);
+            throw msg.code === "relay-auth" ? expiredSession : new Error(detail);
+          }
           const url = new URL(msg.url);
           if (
             url.protocol !== "http:" ||
@@ -237,12 +245,17 @@ function startHelper() {
           routes[msg.id] = Number(url.port);
           listening.set(msg.id, Number(url.port));
           saveRoutes();
+          relayIssues.delete(msg.id);
           pending.resolve(url.href);
         } catch (err) {
           pending.reject(err instanceof Error ? err : new Error("未能保存设备配对"));
         }
       } else if (msg.op === "route-unavailable") {
         listening.delete(msg.id);
+        relayIssues.set(msg.id, artaiRelayIssue("listener-unavailable"));
+      } else if (msg.op === "route-status" && listening.has(msg.id)) {
+        if (msg.code) relayIssues.set(msg.id, artaiRelayIssue(msg.code));
+        else relayIssues.delete(msg.id);
       }
     } catch {
       if (child === proc) await notify("设备连接请求未完成，请重试。");
@@ -435,13 +448,21 @@ export async function loginPlatformAccount() {
 export async function platformStatus(allowRefresh = true): Promise<{
   signedIn: boolean;
   accountId?: string;
-  devices: { id: string; name: string; online: boolean; localPort?: number }[];
+  devices: {
+    id: string;
+    name: string;
+    online: boolean;
+    localPort?: number;
+    savedPort?: number;
+    relayIssue?: string;
+  }[];
 }> {
   const current = generation;
   const empty = { signedIn: false, devices: [] };
   if (!config || !NodeFS.existsSync(credentials())) return empty;
   if (!access || performance.now() >= accessExpiresAt) await restore();
   if (!access || generation !== current) return empty;
+  const revokedBeforeRequest = new Set(forgottenDevices);
   const res = await fetch(origin + "/connect/devices?includeOffline=1", {
     headers: { Authorization: "Bearer " + access },
     signal: AbortSignal.timeout(10000),
@@ -460,29 +481,36 @@ export async function platformStatus(allowRefresh = true): Promise<{
   if (!res.ok) throw new Error("暂时无法获取设备列表");
   const devices = (await res.json()) as { id: string; name: string; online?: boolean }[];
   if (generation !== current) return empty;
+  for (const peer of devices) {
+    if (revokedBeforeRequest.has(peer.id)) forgottenDevices.delete(peer.id);
+  }
   return {
     signedIn: true,
     ...(accountId ? { accountId } : {}),
     devices: devices
-      .filter((item) => item.id !== deviceId)
+      .filter((item) => item.id !== deviceId && !forgottenDevices.has(item.id))
       .map((item) => ({
         ...item,
         online: item.online ?? true,
         ...(listening.has(item.id) ? { localPort: listening.get(item.id)! } : {}),
+        ...(routes[item.id] ? { savedPort: routes[item.id] } : {}),
+        ...(relayIssues.has(item.id) ? { relayIssue: relayIssues.get(item.id)! } : {}),
       }))
       .sort((a, b) => a.name.localeCompare(b.name)),
   };
 }
 
-export function pairDevice(id: string): Promise<string> {
+function requestPair(id: string): Promise<string> {
   if (!access || !child || id === deviceId || !/^[0-9a-f-]{36}$/i.test(id))
     return Promise.reject(new Error("设备连接组件尚未就绪"));
-  forgottenDevices.delete(id);
+  if (forgottenDevices.has(id)) return Promise.reject(new Error("设备已移除。"));
   const req = ++nextPair;
   return new Promise((resolve, reject) => {
     const timeout = setTimeout(() => {
       pendingPairs.delete(req);
-      reject(new Error("设备配对超时"));
+      const detail = artaiRelayIssue("relay-timeout");
+      relayIssues.set(id, detail);
+      reject(new Error(detail));
     }, 30000);
     pendingPairs.set(req, { id, resolve, reject, timeout });
     if (!send({ op: "pair", id, req })) {
@@ -491,6 +519,18 @@ export function pairDevice(id: string): Promise<string> {
       reject(new Error("设备连接组件正在重连"));
     }
   });
+}
+
+export async function pairDevice(id: string): Promise<string> {
+  const current = generation;
+  try {
+    return await requestPair(id);
+  } catch (error) {
+    if (error !== expiredSession || generation !== current) throw error;
+    await restore();
+    if (!access || generation !== current || forgottenDevices.has(id)) throw expiredSession;
+    return requestPair(id);
+  }
 }
 
 export async function connectDevice(id: string) {
@@ -517,6 +557,7 @@ export async function removePlatformDevice(id: string) {
   forgottenDevices.add(id);
   send({ op: "forget", id });
   listening.delete(id);
+  relayIssues.delete(id);
   delete routes[id];
   saveRoutes();
 }

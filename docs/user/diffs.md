@@ -17,7 +17,7 @@ In [multi-repo projects](./multi-repo-projects.md), use the repository picker be
 
 ## Workspace files
 
-Open files from agent file links, the file picker, or the Diff pane to read or edit them beside the conversation (editing over a remote connection requires `filesystem:write`).
+Choose **Open file** in the desktop command palette or Files panel to browse this computer. Use **Go to file** to search the current project by name, including remote projects. Open files from these pickers, agent file links, or the Diff pane to read or edit them beside the conversation (editing over a remote connection requires `filesystem:write`).
 
 - Supports syntax-highlighted code/JSON, rendered and raw views for Markdown, HTML, CSV, and TSV, PDF previews, and ZIP browsing up to 50 MB.
 - Files outside the workspace open read-only.

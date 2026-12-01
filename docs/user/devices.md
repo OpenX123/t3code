@@ -25,7 +25,7 @@ Restart the environment server after installing SDK tools or changing `PATH` / `
 
 Enable **Settings → Devices → Agents can use devices** so agents can drive devices through `agent-device` (restart existing agent sessions after enabling). First iOS tap builds a small test runner once per server (~2 minutes).
 
-When an agent opens a device, it floats over chat by default (disable **Settings → Browser → Auto-show floating preview** to open in the right panel instead). On mobile, tap the device button above the composer to watch and interact.
+When an agent opens a device, its screen appears in the right panel. On a narrow window, choose **Device** in the chat header to view it. Closing the panel returns you to the conversation. Choose **Float device over chat** in the device toolbar to use a floating preview. On mobile, tap the device button above the composer to watch and interact.
 
 ## Remote connections
 

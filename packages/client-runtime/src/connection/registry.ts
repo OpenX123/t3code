@@ -114,7 +114,8 @@ export class EnvironmentRegistry extends Context.Service<
       options?: {
         readonly knownAddressOnly?: boolean;
         readonly useRegistrationLabel?: boolean;
-        readonly exclusiveRoute?: boolean;
+        readonly preferRoute?: boolean;
+        readonly replaceRouteId?: string;
         readonly sshTunnelClaim?: string;
       },
     ) => Effect.Effect<boolean, Persistence.ConnectionPersistenceError | ConnectionBlockedError>;
@@ -585,7 +586,8 @@ export const make = Effect.gen(function* () {
     options?: {
       readonly knownAddressOnly?: boolean;
       readonly useRegistrationLabel?: boolean;
-      readonly exclusiveRoute?: boolean;
+      readonly preferRoute?: boolean;
+      readonly replaceRouteId?: string;
       readonly sshTunnelClaim?: string;
     },
   ) {
@@ -610,7 +612,10 @@ export const make = Effect.gen(function* () {
             options?.useRegistrationLabel === true
               ? incoming
               : { ...incoming, target: targetWithLabel(incoming.target, previous.target.label) };
-          const existing = connectionRoutes(previous);
+          const savedRoutes = connectionRoutes(previous);
+          const existing = options?.replaceRouteId
+            ? routesAfterRemoving(savedRoutes, options.replaceRouteId)
+            : savedRoutes;
           const sameAddress = findRouteToSameAddress(existing, route);
           const routes = existing.filter(
             (existing) =>
@@ -619,7 +624,14 @@ export const make = Effect.gen(function* () {
           );
           const next = withRoutes(
             previous,
-            options?.exclusiveRoute ? [route] : upsertRoute(routes, route),
+            options?.preferRoute
+              ? [
+                  route,
+                  ...routes.filter(
+                    (item) => connectionRouteId(item.target) !== connectionRouteId(route.target),
+                  ),
+                ]
+              : upsertRoute(routes, route),
           );
           if (next.addressesChanged) {
             yield* forgetRoutingTrust(environmentId, "register-connection");

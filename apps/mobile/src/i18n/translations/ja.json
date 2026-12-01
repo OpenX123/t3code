@@ -5850,5 +5850,21 @@
   "f8cfb0a4af931a49": "お気に入り",
   "47d674b1232b75b5": "{count, plural, =1 {プルリクエストを検索しました} other {プルリクエストを{count}回検索しました}}",
   "bd9130b2a7ca2500": "{count, plural, =1 {プルリクエストの検索を試みました} other {プルリクエストの検索を{count}回試みました}}",
-  "f0dd2a6ab5be5bf0": "{status, select, inProgress {プルリクエストを検索中} completed {プルリクエストを検索しました} failed {プルリクエストの検索に失敗しました} declined {プルリクエストの検索が拒否されました} stopped {プルリクエストの検索を停止しました} other {プルリクエストを検索中}}"
+  "f0dd2a6ab5be5bf0": "{status, select, inProgress {プルリクエストを検索中} completed {プルリクエストを検索しました} failed {プルリクエストの検索に失敗しました} declined {プルリクエストの検索が拒否されました} stopped {プルリクエストの検索を停止しました} other {プルリクエストを検索中}}",
+  "3306397fd120444c": "{host} is on the latest version for its update channel, but its server is incompatible with this client.",
+  "c9f5872538fb3d00": "设备互联",
+  "808d918a575be091": "My devices",
+  "ea6e8f215d10fb14": "Map",
+  "e4a73645a9b7856d": "List",
+  "54f258ba86507d69": "{name} · {status} · {id}",
+  "3bb2cd5cac4a5f37": "Online",
+  "d41bfe2d12bb84e3": "Retry connection",
+  "6d4ba945a6f2d48b": "Remove {name} ({id})",
+  "3fbd9110df66366b": "Computers signed in to this account appear here.",
+  "df5b7895af7a73fa": "Could not finish the action. Try again.",
+  "856721ecb1bb120d": "Remove device from account?",
+  "e0cedf4614c577d4": "{name} ({id}) will need to sign in again. Its projects and conversations stay on the host.",
+  "293425ddad7ee69d": "Artai account",
+  "57854d96233eafee": "Checking account…",
+  "193c39524d8422fd": "Device connections"
 }

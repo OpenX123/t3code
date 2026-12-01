@@ -1,3 +1,7 @@
+import {
+  orthogonalMermaidRelations,
+  withOrthogonalFlowchart,
+} from "@t3tools/shared/mermaidRouting";
 import DOMPurify from "dompurify";
 import type { DiagramType, MathResolver } from "pele/lazy";
 import { T, useGT, Var } from "gt-react";
@@ -25,7 +29,13 @@ function loadCore(): Promise<PeleLoad> {
 function loadDiagramType(pele: Pele, type: DiagramType): Promise<PeleLoad> {
   let load = diagramLoads.get(type);
   if (!load) {
-    load = pele.load(type).then(
+    const prepare =
+      type === "flowchart"
+        ? import("pele/diagrams/flowchart").then(({ default: flowchart }) => {
+            pele.register(withOrthogonalFlowchart(flowchart));
+          })
+        : pele.load(type);
+    load = prepare.then(
       (): PeleLoad => ({ status: "loaded", pele }),
       (): PeleLoad => ({ status: "failed" }),
     );
@@ -245,7 +255,9 @@ export function MermaidDiagram({
       zoom: false,
       // Keep the author's direction; a wide diagram scales down to fit instead of turning vertical.
       autoDirection: false,
-      ...(math ? { math, sanitize: sanitizeMathDiagramSvg } : { sanitize: sanitizeDiagramSvg }),
+      ...(math ? { math } : {}),
+      sanitize: (svg) =>
+        (math ? sanitizeMathDiagramSvg : sanitizeDiagramSvg)(orthogonalMermaidRelations(svg)),
       onRender: () => setRenderError(null),
       onError: (error) =>
         setRenderError(

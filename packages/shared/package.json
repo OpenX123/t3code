@@ -3,6 +3,14 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./artaiRelay": {
+      "types": "./src/artaiRelay.ts",
+      "import": "./src/artaiRelay.ts"
+    },
+    "./mermaidRouting": {
+      "types": "./src/mermaidRouting.ts",
+      "import": "./src/mermaidRouting.ts"
+    },
     "./artaiUpdates": {
       "types": "./src/artaiUpdates.ts",
       "import": "./src/artaiUpdates.ts"

@@ -1,20 +1,32 @@
-import { native, getSigned, subscribeSigned, login, logout, token } from "./artai-session";
+import {
+  native,
+  getSigned,
+  subscribeSigned,
+  login,
+  logout,
+  withAccountRoutes,
+} from "./artai-session";
 import { useState, useSyncExternalStore } from "react";
 import { View } from "react-native";
-import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { useGT } from "gt-react-native";
 import { AppText } from "../../components/ui/AppText";
 import { ListRow } from "../../components/ui/ListRow";
 import { ListSection } from "../../components/ui/ListSection";
 import * as Dialog from "../../components/ui/Dialog";
 import { AccountDeviceMap, type AccountDevice } from "./AccountDeviceMap";
 import { removeAccountDevice } from "./artai-device-removal";
-import { appAtomRegistry } from "../../state/atom-registry";
-import { removeArtaiRoutes } from "../../connection/catalog";
-import { connectDevice, getDevices, refreshDevices, subscribeDevices } from "./artai-discovery";
+import {
+  connectDevice,
+  forgetLocalRoute,
+  getDevices,
+  refreshDevices,
+  subscribeDevices,
+} from "./artai-discovery";
 export function ArtaiDevices() {
   return native ? <AccountDevices /> : null;
 }
 function AccountDevices() {
+  const gt = useGT();
   const devices = useSyncExternalStore(subscribeDevices, getDevices);
   const signed = useSyncExternalStore(subscribeSigned, getSigned);
   const [busy, setBusy] = useState(false);
@@ -26,38 +38,36 @@ function AccountDevices() {
       await action();
       await refreshDevices();
     } catch {
-      setError("操作未完成，请重试");
+      setError(gt("Could not finish the action. Try again."));
     }
     setBusy(false);
   }
   function confirmRemoval(device: AccountDevice) {
     Dialog.confirm({
-      title: "移除设备？",
-      message: device.name + "\n设备 ID：" + device.id,
-      cancelText: "取消",
-      confirmText: "移除",
+      title: gt("Remove device from account?"),
+      message: gt(
+        "{name} ({id}) will need to sign in again. Its projects and conversations stay on the host.",
+        { name: device.name, id: device.id },
+      ),
+      cancelText: gt("Cancel"),
+      confirmText: gt("Remove"),
       destructive: true,
       onConfirm: () =>
-        void run(async () => {
-          const auth = await token();
-          await removeAccountDevice(device.id, auth, {
-            routePort: (token, id) => native!.routePort(token, id),
-            forgetRoute: (token, id) => native!.forgetRoute(token, id),
-            removePort: async (port) => {
-              const result = await runAtomCommand(appAtomRegistry, removeArtaiRoutes, [port]);
-              if (result._tag !== "Success") throw new Error("未能清除设备连接");
-            },
-            request: fetch,
-          });
-        }),
+        void run(() =>
+          withAccountRoutes(async (auth) => {
+            await removeAccountDevice(device.id, auth, { forgetLocalRoute, request: fetch });
+          }),
+        ),
     });
   }
   return (
     <View className="mb-5 gap-4">
-      <ListSection title="艺用智能账号">
+      <ListSection title={gt("Artai account")}>
         <ListRow
           icon="person.crop.circle"
-          label={signed === null ? "正在检查账号…" : signed ? "退出艺用智能账号" : "登录艺用智能"}
+          label={
+            signed === null ? gt("Checking account…") : signed ? gt("Sign out") : gt("Sign in")
+          }
           disabled={busy || signed === null}
           onPress={() => void run(signed ? logout : login)}
         />

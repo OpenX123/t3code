@@ -203,6 +203,7 @@ export function SavedBackendListRow({
   };
   const { copyToClipboard: copyMcpUrl } = useCopyMcpUrl();
   const versionMismatch = resolveServerConfigVersionMismatch(environment.serverConfig, messages);
+  const canCheckDesktopUpdates = supportsDesktopAppUpdate(environment.serverConfig);
   const serverUpdateState = useAtomValue(serverEnvironment.updateStateAtom(environmentId));
   const resumingServerUpdate =
     serverUpdateState.status === "running" && serverUpdateState.stage === "resuming";
@@ -258,7 +259,7 @@ export function SavedBackendListRow({
   const showUpdateAction =
     enabled &&
     isConnected &&
-    versionMismatch !== null &&
+    (versionMismatch !== null || canCheckDesktopUpdates) &&
     (serverUpdateState.status === "idle" || serverUpdateState.status === "failed");
 
   const statusTooltip = `${
@@ -423,9 +424,15 @@ export function SavedBackendListRow({
           })}
           selfUpdate={resolveServerSelfUpdateCapability(environment.serverConfig)}
           installation={environment.serverConfig?.environment.capabilities.serverInstallation}
-          desktopAppUpdate={supportsDesktopAppUpdate(environment.serverConfig)}
-          targetVersion={versionMismatch.clientVersion}
-          label={serverUpdateState.status === "failed" ? gt("Retry update") : gt("Update")}
+          desktopAppUpdate={canCheckDesktopUpdates}
+          targetVersion={versionMismatch?.clientVersion ?? serverVersion ?? APP_VERSION}
+          label={
+            serverUpdateState.status === "failed"
+              ? gt("Retry update")
+              : canCheckDesktopUpdates
+                ? gt("Check for updates")
+                : gt("Update")
+          }
           appearance="icon"
         />
       ) : null}

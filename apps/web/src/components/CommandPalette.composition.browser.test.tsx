@@ -482,11 +482,6 @@ it("keeps a reopened palette open after a late folder pick", async () => {
   await act(() => openCommandPalette({ open: "add-project" }));
   await page.getByText("Local folder", { exact: true }).click();
   const search = page.getByRole("combobox");
-  page
-    .getByRole("button", { name: /^Open in / })
-    .element()
-    .focus();
-  await userEvent.keyboard("{Enter}");
   expect(pickFolder).toHaveBeenCalledOnce();
   await userEvent.keyboard("{Escape}");
   await expect.element(search).not.toBeInTheDocument();

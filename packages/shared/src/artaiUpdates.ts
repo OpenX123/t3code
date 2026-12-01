@@ -61,6 +61,7 @@ export async function checkArtaiUpdate(
   fetcher: (url: string, options: RequestInit) => Promise<Response> = fetch,
 ) {
   const controller = new AbortController();
+  // @effect-diagnostics-next-line globalTimers:off -- React Native 与桌面共用 fetch 超时，需覆盖响应正文。
   const timer = setTimeout(() => controller.abort(), 20000);
   try {
     const res = await fetcher(releases, {

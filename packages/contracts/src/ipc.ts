@@ -547,6 +547,14 @@ export const PickFolderOptionsSchema = Schema.Struct({
   targetEnvironmentId: Schema.optionalKey(Schema.String),
 });
 
+export const PickWorkspacePathOptionsSchema = Schema.Struct({
+  backendId: Schema.String,
+  kind: Schema.Literals(["file", "directory"]),
+  initialPath: Schema.String,
+});
+
+export type PickWorkspacePathOptions = typeof PickWorkspacePathOptionsSchema.Type;
+
 /** Oversized files have empty text so the main process never loads their contents. */
 export interface PickedThemeFile {
   name: string;
@@ -1126,7 +1134,14 @@ export interface DesktopBridge {
     status(): Promise<{
       signedIn: boolean;
       accountId?: string;
-      devices: ReadonlyArray<{ id: string; name: string; online: boolean; localPort?: number }>;
+      devices: ReadonlyArray<{
+        id: string;
+        name: string;
+        online: boolean;
+        localPort?: number;
+        savedPort?: number;
+        relayIssue?: string;
+      }>;
     }>;
     login(): Promise<void>;
     connect(id: string): Promise<void>;
@@ -1219,6 +1234,7 @@ export interface DesktopBridge {
   setWslDistro: (distro: string | null) => Promise<DesktopWslState>;
   setWslOnly: (enabled: boolean) => Promise<DesktopWslState>;
   pickFolder: (options?: PickFolderOptions) => Promise<string | null>;
+  pickWorkspacePath: (options: PickWorkspacePathOptions) => Promise<string | null>;
   /** Maps a Windows path to the one a local backend (`primary` or `wsl:…`) sees; null when it cannot. */
   toLocalBackendPath: (backendId: string, windowsPath: string) => Promise<string | null>;
   pickProjectFavicon: (initialPath?: string) => Promise<string | null>;

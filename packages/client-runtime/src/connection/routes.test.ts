@@ -14,6 +14,8 @@ import {
   connectionRouteKind,
   connectionRouteLabel,
   credentialConnectionId,
+  accountDeviceRouteId,
+  findAccountRelayRoute,
   insertRoute,
   entryWithRoutes,
   isNearbyAddress,
@@ -29,17 +31,17 @@ import {
 
 const ENVIRONMENT_ID = EnvironmentId.make("environment-1");
 
-function direct(id: string, httpBaseUrl: string): ConnectionRoute {
+function direct(id: string, httpBaseUrl: string, environmentId = ENVIRONMENT_ID): ConnectionRoute {
   return {
     target: new BearerConnectionTarget({
-      environmentId: ENVIRONMENT_ID,
+      environmentId,
       label: "Desk",
       connectionId: id,
     }),
     profile: Option.some(
       new BearerConnectionProfile({
         connectionId: id,
-        environmentId: ENVIRONMENT_ID,
+        environmentId,
         label: "Desk",
         httpBaseUrl,
         wsBaseUrl: httpBaseUrl.replace(/^http/, "ws"),
@@ -66,6 +68,29 @@ function learned(id: string, httpBaseUrl: string): ConnectionRoute {
 }
 
 describe("connection routes", () => {
+  it("移除只命中指定设备的中继端口，同一端口的旧绑定不能误删其他环境", () => {
+    const port = 39210;
+    const route = direct("account-relay", "http://127.0.0.1:39210/");
+    const otherId = EnvironmentId.make("environment-2");
+    const other = direct("reused-port", "http://127.0.0.1:39210/", otherId);
+    const first = { ...LAN, enabled: true, alternateRoutes: [route] };
+    const second = { ...other, enabled: true };
+    const entries = [first, second];
+    expect(findAccountRelayRoute(entries, { port })).toBeUndefined();
+    expect(findAccountRelayRoute([first], { port })).toEqual(route);
+    expect(findAccountRelayRoute(entries, { port, environmentId: ENVIRONMENT_ID })).toEqual(route);
+    expect(findAccountRelayRoute([first], { port, environmentId: otherId })).toBeUndefined();
+    expect(findAccountRelayRoute([first], { port: 3773 })).toBeUndefined();
+    const owned = direct(
+      accountDeviceRouteId(ENVIRONMENT_ID, "device-A"),
+      "http://127.0.0.1:39210/",
+    );
+    const migrated = { ...LAN, enabled: true, alternateRoutes: [owned] };
+    expect(findAccountRelayRoute([migrated], { deviceId: "device-A" })).toEqual(owned);
+    expect(findAccountRelayRoute([migrated], { port, deviceId: "device-B" })).toBeUndefined();
+    expect(routesAfterRemoving([LAN, route], connectionRouteId(route.target))).toEqual([LAN]);
+  });
+
   it("classifies direct routes by address", () => {
     expect(connectionRouteKind(LAN)).toBe("lan");
     // Tailscale, Cloudflare WARP and Mesh, and other VPNs share 100.64.0.0/10.

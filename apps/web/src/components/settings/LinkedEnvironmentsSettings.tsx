@@ -61,7 +61,6 @@ import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useLiveRefresh } from "../../hooks/useLiveRefresh";
 import { m as resolveMessage } from "../../i18n/messages";
 import { useNowMinute } from "../../hooks/useNowMinute";
-import { useSearchableSetting } from "./settingsSearch";
 
 // Console log labels for the atom commands.
 const UNLINK_COMMAND_LABEL = "unlink environment";
@@ -73,13 +72,10 @@ const failureToast = (title: string, description: string) =>
 export function LinkedEnvironmentsSettings({
   environmentId,
   environmentLabel,
-  isSearchTarget,
 }: {
   readonly environmentId: EnvironmentId;
-  readonly environmentLabel: string | null;
-  readonly isSearchTarget: boolean;
+  readonly environmentLabel: string;
 }) {
-  const searchableSetting = useSearchableSetting();
   const gt = useGT();
   const links = useEnvironmentQuery(
     peerLinkEnvironment.list({ environmentId, input: {} }),
@@ -99,13 +95,11 @@ export function LinkedEnvironmentsSettings({
     },
   );
   const canLink = useAtomValue(peerLinkEnvironment.link.permissionAtom(environmentId));
-  const search = searchableSetting("linked-environments");
   // A batch needs at least two other machines this app has saved.
   const otherMachines = useEnvironments().environments.length - 1;
   return (
     <SettingsSection
-      {...(isSearchTarget ? { id: search.id } : {})}
-      title={environmentLabel === null ? search.title : `${search.title} · ${environmentLabel}`}
+      title={environmentLabel}
       headerAction={
         canLink ? (
           <div className="flex items-center gap-2">

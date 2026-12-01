@@ -1,3 +1,5 @@
+import { SmartphoneIcon } from "lucide-react";
+import { Button } from "./ui/button";
 import { m } from "../i18n/messages";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useGT, useMessages } from "gt-react";
@@ -2160,9 +2162,18 @@ export default function ChatView(props: ChatViewProps) {
   const linkedItemsSurfaceAvailable =
     pullRequestsSurfaceAvailable ||
     (isServerThread && (activeThreadShell?.issues?.length ?? 0) > 0);
-  const { state: deviceState, loaded: deviceStateLoaded } = useDeviceState(
-    activeThreadRef?.environmentId ?? null,
-  );
+  const { state: deviceState } = useDeviceState(activeThreadRef?.environmentId ?? null);
+  const compactDeviceSession =
+    shouldUsePlanSidebarSheet && !rightPanelOpen && !embedded
+      ? deviceState.sessions.findLast((session) => session.threadId === activeThreadRef?.threadId)
+      : undefined;
+  const compactDevice = compactDeviceSession
+    ? deviceState.devices.find(
+        (entry) =>
+          entry.id === compactDeviceSession.deviceId &&
+          entry.hostId === compactDeviceSession.hostId,
+      )
+    : undefined;
   // The thread's own change request, placed against the project it belongs to. Without a
   // project there is nothing to resolve it against, so the caller falls back to the browser.
   const activeProjectRepository = sourceControlClients.repositorySelector(
@@ -2589,7 +2600,6 @@ export default function ChatView(props: ChatViewProps) {
     activeRightPanelSurface,
     activePreviewState,
     deviceState,
-    deviceStateLoaded,
     pullRequestPanelTarget,
     threadPanelPresentation,
     isServerThread,
@@ -3652,6 +3662,26 @@ export default function ChatView(props: ChatViewProps) {
                 : {})}
               {...(threadFindEnabled ? { onFindInThread: openThreadFindStable } : {})}
             />
+            {compactDevice && activeThreadRef ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                className="shrink-0 [-webkit-app-region:no-drag]"
+                title={compactDevice.name}
+                onClick={() =>
+                  useRightPanelStore.getState().openDevice(activeThreadRef, {
+                    hostId: compactDevice.hostId,
+                    deviceId: compactDevice.id,
+                    platform: compactDevice.platform,
+                    name: compactDevice.name,
+                  })
+                }
+              >
+                <SmartphoneIcon />
+                {gt("Device")}
+              </Button>
+            ) : null}
           </header>
         )}
 

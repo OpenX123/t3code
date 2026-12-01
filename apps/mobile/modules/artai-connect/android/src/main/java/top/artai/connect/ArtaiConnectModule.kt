@@ -9,6 +9,7 @@ import java.net.URI
 import org.json.JSONObject
 
 class ArtaiConnectModule : Module() {
+  private class PairRefused(code: String) : Exception("artai:$code")
   private var process: Process? = null
   private var writer: java.io.BufferedWriter? = null
   private var reader: java.io.BufferedReader? = null
@@ -73,12 +74,18 @@ class ArtaiConnectModule : Module() {
       while (event.optString("op") in setOf("listening", "route-unavailable")) {
         event = JSONObject(checkNotNull(reader?.readLine()))
       }
+      if (event.optString("op") == "error" && event.optString("id") == id) {
+        throw PairRefused(event.optString("code", "pair-unavailable"))
+      }
       check(event.optString("op") == "paired" && event.optString("id") == id)
       val url = event.getString("url")
       val port = URI(url).port
       require(port in 1024..65535)
       check(preferences.edit().putString(owner, routes().put(id, port).toString()).commit())
       return url
+    } catch (e: PairRefused) {
+      // 单台目标拒绝配对时，其他设备仍在同一进程内转发会话。
+      throw e
     } catch (e: Exception) {
       close()
       throw e

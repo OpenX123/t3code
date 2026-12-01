@@ -10,6 +10,7 @@ import {
   EditorId,
   PickedThemeFileSchema,
   PickFolderOptionsSchema,
+  PickWorkspacePathOptionsSchema,
   PRIMARY_LOCAL_ENVIRONMENT_ID,
   REMOTE_CAPABLE_EDITOR_IDS,
   SystemSettingsPaneSchema,
@@ -299,21 +300,60 @@ export const pickFolder = DesktopIpc.makeIpcMethod({
   }),
 });
 
+const localBackendConfig = Effect.fn("desktop.ipc.window.localBackendConfig")(function* (
+  backendId: string,
+) {
+  const pool = yield* DesktopBackendPool.DesktopBackendPool;
+  const instance = yield* pool.get(DesktopBackendManager.BackendInstanceId(backendId));
+  if (Option.isNone(instance)) return null;
+  const config = yield* instance.value.currentConfig;
+  return Option.isSome(config) && Option.isNone(config.value.preflightFailure)
+    ? config.value
+    : null;
+});
+
+const toBackendPath = Effect.fn("desktop.ipc.window.toBackendPath")(function* (
+  runningDistro: string | undefined,
+  path: string,
+) {
+  if (runningDistro === undefined) return path;
+  const uncDistro = extractDistroFromUncPath(path);
+  if (uncDistro !== null && uncDistro.toLowerCase() !== runningDistro.toLowerCase()) return null;
+  return Option.getOrNull(yield* windowsPathToWsl(runningDistro, path));
+});
+
 export const toLocalBackendPath = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.TO_LOCAL_BACKEND_PATH_CHANNEL,
   payload: Schema.Struct({ backendId: Schema.String, path: Schema.String }),
   result: Schema.NullOr(Schema.String),
   handler: Effect.fn("desktop.ipc.window.toLocalBackendPath")(function* ({ backendId, path }) {
-    const pool = yield* DesktopBackendPool.DesktopBackendPool;
-    const instance = yield* pool.get(DesktopBackendManager.BackendInstanceId(backendId));
-    if (Option.isNone(instance)) return null;
-    const config = yield* instance.value.currentConfig;
-    if (Option.isNone(config) || Option.isSome(config.value.preflightFailure)) return null;
-    const { runningDistro } = config.value;
-    if (runningDistro === undefined) return path;
-    const uncDistro = extractDistroFromUncPath(path);
-    if (uncDistro !== null && uncDistro.toLowerCase() !== runningDistro.toLowerCase()) return null;
-    return Option.getOrNull(yield* windowsPathToWsl(runningDistro, path));
+    const config = yield* localBackendConfig(backendId);
+    return config === null ? null : yield* toBackendPath(config.runningDistro, path);
+  }),
+});
+
+export const pickWorkspacePath = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PICK_WORKSPACE_PATH_CHANNEL,
+  payload: PickWorkspacePathOptionsSchema,
+  result: Schema.NullOr(Schema.String),
+  handler: Effect.fn("desktop.ipc.window.pickWorkspacePath")(function* (options) {
+    const settings = yield* (yield* DesktopAppSettings.DesktopAppSettings).get;
+    if (!settings.localEnvironmentEnabled) return null;
+    const config = yield* localBackendConfig(options.backendId);
+    if (config === null) return null;
+    const dialog = yield* ElectronDialog.ElectronDialog;
+    const owner = yield* (yield* ElectronWindow.ElectronWindow).focusedMainOrFirst;
+    const defaultPath =
+      config.runningDistro === undefined
+        ? Option.some(options.initialPath)
+        : Option.fromNullishOr(
+            resolveWslPickFolderDefaultPath(options, { distro: config.runningDistro }, []),
+          );
+    const path =
+      options.kind === "file"
+        ? (yield* dialog.pickFiles({ owner, defaultPath, multiple: false, filters: [] }))[0]
+        : Option.getOrUndefined(yield* dialog.pickFolder({ owner, defaultPath }));
+    return path === undefined ? null : yield* toBackendPath(config.runningDistro, path);
   }),
 });
 
@@ -648,6 +688,8 @@ export const platformStatus = DesktopIpc.makeIpcMethod({
         name: Schema.String,
         online: Schema.Boolean,
         localPort: Schema.optionalKey(Schema.Number),
+        savedPort: Schema.optionalKey(Schema.Number),
+        relayIssue: Schema.optionalKey(Schema.String),
       }),
     ),
   }),

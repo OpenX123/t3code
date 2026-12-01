@@ -40,6 +40,22 @@ const response = (online: boolean) => ({
   json: async () => [{ id: "desktop", name: "Office", online }],
 });
 
+it("一台目标离线时显示该阶段并保持另一台连接，下次成功清除错误", async () => {
+  a.request.mockResolvedValue({
+    ok: true,
+    json: async () => ["one", "two"].map((id) => ({ id, name: "Office", online: true })),
+  });
+  a.pair.mockRejectedValueOnce(new Error("artai:device-offline"));
+  const discovery = await import("./artai-discovery");
+  await discovery.refreshDevices();
+  expect(discovery.getDevices()[0]?.relayIssue).toContain("离线");
+  expect(discovery.getDevices()[1]?.relayIssue).toBeUndefined();
+  expect(a.bindEnvironment.mock.calls.map((call) => call[1])).toEqual(["two"]);
+  await discovery.refreshDevices();
+  expect(discovery.getDevices()[0]?.relayIssue).toBeUndefined();
+  expect(a.bindEnvironment.mock.calls.map((call) => call[1])).toEqual(["two", "one"]);
+});
+
 it("同账号登录后在后台连接在线电脑，已注册设备轮询期间不重复配对，重新上线时恢复", async () => {
   a.request.mockResolvedValue(response(true));
   const discovery = await import("./artai-discovery");
@@ -48,6 +64,7 @@ it("同账号登录后在后台连接在线电脑，已注册设备轮询期间�
   expect(a.pair).toHaveBeenCalledTimes(1);
   expect(a.run).toHaveBeenCalledWith({}, "register", {
     pairingUrl: "http://127.0.0.1:12000/#token=test",
+    deviceId: "desktop",
     expectedEnvironmentId: "existing-env",
   });
   a.request.mockResolvedValueOnce(response(false));

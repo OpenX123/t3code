@@ -40,6 +40,7 @@ import {
   getLocalEnvironmentBootstraps,
   installRelayTelemetryEnabled,
   pickProjectFavicon,
+  pickWorkspacePath,
   probeRemoteEditors,
   readMedia,
   syncHtmlFullscreen,
@@ -262,6 +263,40 @@ describe("toLocalBackendPath", () => {
         ),
       ),
     ),
+  );
+});
+
+describe("pickWorkspacePath", () => {
+  it.effect("keeps picks on the selected backend and preserves cancellation", () =>
+    Effect.gen(function* () {
+      const pickFiles = vi.fn(() => Effect.succeed(["\\\\wsl.localhost\\Ubuntu\\repo\\note.txt"]));
+      const pickFolder = vi.fn(() => Effect.succeedSome("\\\\wsl$\\Debian\\repo"));
+      const select = (kind: "file" | "directory", backendId = "wsl:default") =>
+        pickWorkspacePath.handler({ kind, backendId, initialPath: "/repo" });
+      const layer = Layer.mergeAll(
+        DesktopAppSettings.layerTest(),
+        DesktopBackendPool.layerTest([defaultWslInstance]),
+        DesktopWslEnvironment.layerTest(),
+        Layer.mock(ElectronWindow.ElectronWindow)({ focusedMainOrFirst: Effect.succeedNone }),
+        Layer.mock(ElectronDialog.ElectronDialog)({ pickFiles, pickFolder }),
+      );
+      assert.strictEqual(yield* select("file", "unknown").pipe(Effect.provide(layer)), null);
+      assert.strictEqual(pickFiles.mock.calls.length, 0);
+      assert.strictEqual(yield* select("file").pipe(Effect.provide(layer)), "/repo/note.txt");
+      assert.deepEqual(pickFiles.mock.calls, [
+        [
+          {
+            defaultPath: Option.some("\\\\wsl.localhost\\Ubuntu\\repo"),
+            filters: [],
+            multiple: false,
+            owner: Option.none(),
+          },
+        ],
+      ]);
+      assert.strictEqual(yield* select("directory").pipe(Effect.provide(layer)), null);
+      pickFiles.mockReturnValueOnce(Effect.succeed([]));
+      assert.strictEqual(yield* select("file").pipe(Effect.provide(layer)), null);
+    }),
   );
 });
 

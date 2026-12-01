@@ -4,7 +4,7 @@ import {
   isSharedAddressSpaceHost,
   isTailnetHost,
 } from "@t3tools/shared/hostClassification";
-import type { DesktopSshEnvironmentTarget } from "@t3tools/contracts";
+import type { DesktopSshEnvironmentTarget, EnvironmentId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 
 import {
@@ -90,6 +90,44 @@ export function routeHttpBaseUrl(route: ConnectionRoute): string | null {
   if (route.target._tag === "PrimaryConnectionTarget") return route.target.httpBaseUrl;
   const profile = Option.getOrNull(route.profile);
   return profile?._tag === "BearerConnectionProfile" ? profile.httpBaseUrl : null;
+}
+
+export function accountDeviceRouteId(environmentId: EnvironmentId, deviceId: string): string {
+  return `artai:${environmentId}:${deviceId}`;
+}
+
+export interface AccountRelayRouteBinding {
+  readonly port?: number | undefined;
+  readonly environmentId?: EnvironmentId | undefined;
+  readonly deviceId?: string | undefined;
+}
+
+export function findAccountRelayRoute(
+  entries: Iterable<ConnectionCatalogEntry>,
+  { port, environmentId, deviceId }: AccountRelayRouteBinding,
+): ConnectionRoute | undefined {
+  const address = port ? "http://127.0.0.1:" + port : undefined;
+  let fallback: ConnectionRoute | undefined;
+  let matches = 0;
+  for (const entry of entries) {
+    if (entry.target._tag === "PrimaryConnectionTarget") continue;
+    if (environmentId !== undefined && environmentId !== entry.target.environmentId) continue;
+    for (const route of connectionRoutes(entry)) {
+      const target = route.target;
+      if (target._tag !== "BearerConnectionTarget") continue;
+      if (deviceId) {
+        if (target.connectionId === accountDeviceRouteId(target.environmentId, deviceId))
+          return route;
+        if (target.connectionId.startsWith("artai:")) continue;
+      }
+      if (address && routeHttpBaseUrl(route)?.replace(/\/$/, "") === address) {
+        fallback = route;
+        matches++;
+      }
+    }
+  }
+  // 老版本没有设备标识，只有端口唯一时才能确定它属于哪台机器。
+  return matches === 1 ? fallback : undefined;
 }
 
 function routeHostname(route: ConnectionRoute): string | null {
