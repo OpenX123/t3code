@@ -1,121 +1,54 @@
-<p align="center">
-  <a href="https://t3.codes">
-    <img src="./assets/prod/t3-black-web-icon-192x192.png" width="80" height="80" alt="T3 Code logo" />
-  </a>
-</p>
+# 艺用智能 · 编程工作台
 
-<h1 align="center">T3 Code</h1>
+在 Mac 或 Windows 上运行 Codex、Claude Code 等编程代理，在 Android 手机上继续电脑里的会话。各端登录同一个艺用智能账号后，会通过香港中继自动发现并连接在线电脑，手机和电脑在不同网络也能续聊。项目文件和编程代理都在目标电脑上。
 
-<p align="center">The open-source control plane for coding agents.</p>
+本项目基于 [T3 Code](https://github.com/pingdotgg/t3code) 源码开发，是 OpenX123 维护的非官方分支。
 
-<p align="center">
-  <a href="https://t3.codes/download"><strong>Download</strong></a> ·
-  <a href="https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824">iOS</a> ·
-  <a href="https://play.google.com/store/apps/details?id=com.t3tools.t3code">Android</a> ·
-  <a href="https://app.t3.codes">Web</a> ·
-  <a href="./docs/README.md">Docs</a> ·
-  <a href="https://discord.gg/jn4EGJjrvv">Discord</a>
-</p>
+## 下载和安装
 
-<p align="center">
-  <a href="https://t3.codes">
-    <img src="./.github/readme/hero.webp" width="100%" alt="T3 Code on desktop with a finished Claude thread, next to the phone app asking to approve a command from Codex" />
-  </a>
-</p>
+在本仓库的 [GitHub Releases](https://github.com/OpenX123/t3code/releases) 选择带安装包的 `artai-v…` 版本。从同一发布页下载 `SHA256SUMS.txt`，可用来核对安装包的 SHA-256 摘要。
 
-T3 Code runs the coding agents on your machine and gives them one fast interface. Start a thread at your desk, then approve the next step from your phone.
+| 平台                | 下载和安装                                                                     |
+| ------------------- | ------------------------------------------------------------------------------ |
+| macOS（Apple 芯片） | 下载 `T3-Code-<版本>-arm64.dmg`，打开后将 `T3Code(Dev).app` 拖到「应用程序」。 |
+| Windows（x64）      | 下载 `T3-Code-<版本>-x64.exe`，双击安装。                                      |
+| Android（arm64）    | 下载 `T3-Code-<版本>-android-arm64.apk`，用手机的系统安装器打开。              |
 
-It works with Claude Code, Codex, Cursor, OpenCode, Grok Build, Antigravity, Kiro, Pi, Muse Code, fx, and any [ACP](./docs/user/providers-acp.md) agent. If an agent is set up on your computer, T3 Code can control it.
+### macOS 提示「已损坏，无法打开」
 
-## What you get
+此分支的 DMG 未经过 Apple 公证。如果下载隔离导致 macOS 拦截，可以只移除这个应用的隔离标记。请先用 `shasum -a 256` 计算下载的 DMG 的摘要，并与发布页 `SHA256SUMS.txt` 中的对应条目核对。摘要一致后，将应用拖到「应用程序」，在「终端」运行以下命令，再从 Finder 打开应用。
 
-- **Your subscriptions.** T3 Code does not resell tokens. It drives the agents you are already signed in to.
-- **Every agent in one place.** Change models in the middle of a thread. Let Claude hand a task to Codex.
-- **Desktop, web, and phone.** One server, and every client shows the same threads. There are apps for iOS and Android.
-- **Remote ready.** Run agents on any machine. Connect over your local network, Tailscale, or [T3 Connect](./docs/user/remote-access.md).
-- **Git built in.** Each thread can work in its own worktree. Review the diff, then commit, push, and open a pull request with one button.
-- **Fast.** Performance is a feature here. We measure it, and we treat a dropped frame as a bug.
-- **Open.** Source code is MIT licensed. If you don't like something, fork it under your own branding (see [Trademarks and forks](#trademarks-and-forks)).
-
-## Install
-
-### Desktop app
-
-[Download T3 Code](https://t3.codes/download) for macOS, Windows, or Linux. You can also use a package manager:
-
-| Platform       | Command                                                              |
-| -------------- | -------------------------------------------------------------------- |
-| macOS          | `brew install --cask t3-code`                                        |
-| Windows        | `winget install T3Tools.T3Code` or `scoop install extras/t3code`     |
-| Arch Linux     | `yay -S t3code-bin`                                                  |
-| Nix            | `nix profile add github:NixOS/nixpkgs/nixos-unstable#t3code`         |
-| Debian, Ubuntu | `.deb` from [Releases](https://github.com/pingdotgg/t3code/releases) |
-
-### Command line
-
-This installs the `t3` command. Run `t3` to start the server and open the web app.
-
-```bash
-curl -fsSL https://t3.codes/install.sh | sh
+```sh
+sudo xattr -dr com.apple.quarantine '/Applications/T3Code(Dev).app'
 ```
 
-On Windows, in PowerShell:
+对当前安装执行一次即可，重启后仍有效。日后用下载的安装包覆盖安装，如果新副本再次被加上隔离标记，需重新执行。要让后续安装包免去这一步，发布时需用 Apple Developer ID 签名并完成公证。参见 [Apple 的应用安全说明](https://support.apple.com/zh-cn/102445)。
 
-```powershell
-irm https://t3.codes/install.ps1 | iex
+## 开始使用
+
+1. 在电脑上安装并登录至少一个编程代理，例如在终端运行 `codex login` 或 `claude auth login`。在桌面应用中打开项目文件夹并开始会话。各代理的配置见[编程代理安装指南](./docs/user/install.md#providers)。
+2. 要从 Android 或另一台电脑接着工作，在两台设备的「设置 → 设备互联」里选择「登录艺用智能」，使用同一个账号。保持运行编程代理的电脑在线，并让桌面应用继续运行。
+3. 回到聊天列表，打开目标电脑上的已有会话并发送消息。也可以在「设置 → 设备互联」查看设备的在线状态、管理账号下的设备。
+
+除了跨设备续聊，桌面端还可以查看文件改动、使用终端，以及通过 Git worktree 隔离不同会话的工作目录。参见[版本控制](./docs/user/source-control.md)和[用户指南](./docs/user/README.md)。
+
+## 从源码运行
+
+安装 [Vite+](https://viteplus.dev/guide/)，然后在终端运行以下命令。
+
+```sh
+git clone -c core.longpaths=true https://github.com/OpenX123/t3code.git
+cd t3code
+vp i
+vp run dev
 ```
 
-To try it once without an install, run `npx t3@latest`.
+`vp run dev` 启动开发服务器和 Web 客户端。使用终端输出的配对链接打开 Web 客户端。要开发 Electron 桌面端，可在仓库根目录运行 `vp run dev:desktop`。
 
-### Phone
+- [本地开发与构建](./docs/operations/00_development.md)
+- [移动端开发](./apps/mobile/README.md)
+- [三端发布与验收](./docs/operations/03_release.md#艺用智能-fork-三端发布验收)
 
-Get the app from the [App Store](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824) or [Google Play](https://play.google.com/store/apps/details?id=com.t3tools.t3code). Then follow [remote access](./docs/user/remote-access.md) to connect it to your computer.
+## 许可与上游
 
-### Sign in to an agent
-
-T3 Code needs one agent that is installed and signed in. For example, install [Claude Code](https://claude.com/product/claude-code) and run `claude auth login`, or install [Codex CLI](https://developers.openai.com/codex/cli) and run `codex login`.
-
-[Provider setup](./docs/user/install.md#providers) has the steps for each agent. [Install T3 Code](./docs/user/install.md) covers nightly builds, AppImage, WSL, and NixOS.
-
-## "Wait, what are you selling me?"
-
-Nothing. We built T3 Code because we wanted the best possible development experience with agents. We were inspired by existing solutions like the Codex desktop app, Conductor, Claude Desktop and Cursor Glass, but none met our bar.
-
-We wanted something performant, remote-ready, and truly open. If we ever go the wrong direction, we want you to have everything you need to fork the source code and build the tool that you want, under your own name and branding.
-
-## Documentation
-
-- [Install and first run](./docs/user/install.md)
-- [Remote access from a phone or another machine](./docs/user/remote-access.md)
-- [Permission modes](./docs/user/permission-modes.md)
-- [Source control](./docs/user/source-control.md)
-- [Connect outside agents over MCP](./docs/user/outside-agents.md)
-- [FAQ](./docs/user/faq.md)
-
-[All docs](./docs/README.md) has the full list.
-
-## Contributing
-
-We have limited review capacity. Small, focused fixes are the most likely to be merged. Features need an approved discussion first.
-
-- Read [CONTRIBUTING.md](./CONTRIBUTING.md) before you report a bug or open a pull request.
-- Put feature requests in [Ideas](https://github.com/pingdotgg/t3code/discussions/categories/ideas).
-- Build from source with the [development runbook](./docs/operations/00_development.md#first-checkout). The [architecture overview](./docs/internals/01_architecture.md) explains how it works.
-- Get help in [Discord](https://discord.gg/jn4EGJjrvv).
-
-## License
-
-The source code in this repository is licensed under the [MIT License](./LICENSE).
-
-## Trademarks and forks
-
-The MIT license applies **only to the source code**. It does not grant any rights to T3 Tools, Inc.'s trademarks, branding, or trade dress, including the **T3 Code** name, wordmark, logos, and application icons.
-
-If you fork, redistribute, or build on T3 Code's source code:
-
-- **Use your own branding.** Replace the T3 Code name, wordmark, logos, and application icons in any public fork, redistributed build, website, package, or app store listing.
-- **Be explicitly clear that your project is unofficial.** Do not use the T3 Code name, wordmark, logo, or branding in your own projects without making it unmistakably clear that your project is unofficial and not affiliated with or endorsed by T3 Tools, Inc.
-
-Using our name, wordmark, logo, or branding in a way that suggests official status or affiliation is trademark infringement and unlawful. **Any project indicating or implying that it is an official version of T3 Code when it is not will be pursued to the full extent of the law.**
-
-See [TRADEMARK.md](./TRADEMARK.md) for the full trademark and branding policy.
+源码采用 [MIT 许可证](./LICENSE)。T3 Code 的商标和品牌资产归 T3 Tools, Inc. 所有，详见[商标政策](./TRADEMARK.md)。
