@@ -149,7 +149,7 @@ async function clearLocalSession() {
   expiry = 0;
   await storingCredential.catch(() => {});
   await SecureStore.deleteItemAsync(key);
-  await Promise.allSettled([...pendingRouteTasks]);
+  await Promise.allSettled(pendingRouteTasks);
   const ports = await native?.stopRoutes();
   if (ports?.length) {
     const result = await runAtomCommand(appAtomRegistry, removeArtaiRoutes, ports);
@@ -193,5 +193,6 @@ export function startArtaiSessionRestore() {
 }
 
 export function useArtaiSessionRestore() {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Owns the native account refresh timer and AppState foreground subscription while mounted.
   useEffect(startArtaiSessionRestore, []);
 }

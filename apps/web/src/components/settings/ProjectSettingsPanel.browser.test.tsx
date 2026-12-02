@@ -1,5 +1,8 @@
 import { RegistryContext } from "@effect/atom-react";
-import { BearerConnectionTarget, PrimaryConnectionTarget } from "@t3tools/client-runtime/connection";
+import {
+  BearerConnectionTarget,
+  PrimaryConnectionTarget,
+} from "@t3tools/client-runtime/connection";
 import type {
   DeleteProjectInput,
   UpdateProjectInput,
@@ -31,6 +34,11 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import { act, render, type Screen } from "../../../test/render";
 import type { Project } from "../../types";
+
+const settings: typeof DEFAULT_CLIENT_SETTINGS = {
+  ...DEFAULT_CLIENT_SETTINGS,
+  sidebarProjectGroupingMode: "repository",
+};
 
 type SessionResult = AsyncResult.AsyncResult<AuthSessionState, Error>;
 const state = vi.hoisted(() => ({
@@ -104,7 +112,7 @@ vi.mock(import("~/state/use-atom-command"), async (original) => ({
 vi.mock(import("~/hooks/useSettings"), async (original) => ({
   ...(await original()),
   useClientSettings: ((selector?: (settings: typeof DEFAULT_CLIENT_SETTINGS) => unknown) =>
-    selector ? selector(DEFAULT_CLIENT_SETTINGS) : DEFAULT_CLIENT_SETTINGS) as never,
+    selector ? selector(settings) : settings) as never,
 }));
 vi.mock(import("~/localApi"), async (original) => ({
   ...(await original()),
@@ -243,7 +251,7 @@ function setup() {
 function projectKey() {
   return buildSidebarProjectSnapshots({
     projects: state.projects,
-    settings: DEFAULT_CLIENT_SETTINGS,
+    settings,
     primaryEnvironmentId: primaryId,
     resolveEnvironmentLabel: (id) => id,
   })[0]!.projectKey;

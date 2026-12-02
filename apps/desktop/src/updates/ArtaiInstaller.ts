@@ -1,11 +1,11 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Electron 主进程使用流式文件与校验接口处理安装包。
-import { createHash } from "node:crypto";
-import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, mkdtemp, readdir, rename, rm } from "node:fs/promises";
-import { dirname, join } from "node:path";
-import { Readable, Transform } from "node:stream";
-import { pipeline } from "node:stream/promises";
-import { EventEmitter } from "node:events";
+import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
+import * as NodeStream from "node:stream";
+import * as NodeStreamPromises from "node:stream/promises";
+import * as NodeEvents from "node:events";
 import { app, net } from "electron";
 import * as Effect from "effect/Effect";
 import {
@@ -19,9 +19,9 @@ import { installArtaiMacUpdate } from "./ArtaiMacInstaller.ts";
 import * as Updater from "../electron/ElectronUpdater.ts";
 
 async function verify(file: string, release: ArtaiUpdate) {
-  const hash = createHash("sha256");
+  const hash = NodeCrypto.createHash("sha256");
   let size = 0;
-  for await (const chunk of createReadStream(file)) {
+  for await (const chunk of NodeFS.createReadStream(file)) {
     size += chunk.length;
     hash.update(chunk);
   }
@@ -34,16 +34,16 @@ export async function downloadInstaller(
   cache: string,
   progress: (percent: number) => void,
 ) {
-  await mkdir(cache, { recursive: true });
-  const path = join(cache, update.filename);
-  const staging = await mkdtemp(join(dirname(path), "partial-"));
-  const partial = join(staging, "download");
+  await NodeFSP.mkdir(cache, { recursive: true });
+  const path = NodePath.join(cache, update.filename);
+  const staging = await NodeFSP.mkdtemp(NodePath.join(NodePath.dirname(path), "partial-"));
+  const partial = NodePath.join(staging, "download");
   try {
     const response = await net.fetch(update.url, { signal: AbortSignal.timeout(15 * 60 * 1000) });
     if (!response.ok || !response.body) throw new Error(`下载安装包失败 (HTTP ${response.status})`);
     let transferred = 0;
     let previous = -1;
-    const meter = new Transform({
+    const meter = new NodeStream.Transform({
       transform(chunk: Buffer, _encoding, done) {
         transferred += chunk.length;
         if (transferred > update.size) return done(new Error("安装包超过预计大小"));
@@ -53,16 +53,16 @@ export async function downloadInstaller(
         done(null, chunk);
       },
     });
-    await pipeline(
-      Readable.from(response.body as AsyncIterable<Uint8Array>),
+    await NodeStreamPromises.pipeline(
+      NodeStream.Readable.from(response.body as AsyncIterable<Uint8Array>),
       meter,
-      createWriteStream(partial, { mode: 0o600 }),
+      NodeFS.createWriteStream(partial, { mode: 0o600 }),
     );
     await verify(partial, update);
-    await rename(partial, path);
+    await NodeFSP.rename(partial, path);
     return path;
   } finally {
-    await rm(staging, { force: true, recursive: true });
+    await NodeFSP.rm(staging, { force: true, recursive: true });
   }
 }
 
@@ -71,14 +71,14 @@ export function makeArtaiUpdater(
   version: string,
   installer: ArtaiInstaller,
 ) {
-  const events = new EventEmitter();
-  const cache = join(app.getPath("userData"), "artai-updates");
+  const events = new NodeEvents.EventEmitter();
+  const cache = NodePath.join(app.getPath("userData"), "artai-updates");
   async function pruneCache(keep?: string) {
-    const entries = await readdir(cache).catch(() => [] as string[]);
+    const entries = await NodeFSP.readdir(cache).catch(() => [] as string[]);
     for (const name of entries) {
       const found = /^T3-Code-(\d+\.\d+\.\d+)-(?:arm64\.dmg|x64\.exe)$/.exec(name);
       if (found?.[1] && (keep ? name !== keep : compareSemverVersions(found[1], version) <= 0)) {
-        await rm(join(cache, name), { force: true }).catch(() => {});
+        await NodeFSP.rm(NodePath.join(cache, name), { force: true }).catch(() => {});
       }
     }
   }
@@ -116,7 +116,7 @@ export function makeArtaiUpdater(
           if (!downloaded) throw new Error("没有已验证的安装包");
           await verify(downloaded.path, downloaded.release);
           if (installer === "x64.exe") {
-            await startWindowsUpdate(downloaded.path, dirname(process.execPath));
+            await startWindowsUpdate(downloaded.path, NodePath.dirname(process.execPath));
           } else {
             await installArtaiMacUpdate(downloaded.path, downloaded.release.version);
           }

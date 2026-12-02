@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   native: { refresh: vi.fn(), stopRoutes: vi.fn(), disconnect: vi.fn() },
 }));
 vi.mock("expo-auth-session", () => ({
-  AuthRequest: class {},
+  AuthRequest: vi.fn(),
   exchangeCodeAsync: vi.fn(),
   refreshAsync: mocks.refresh,
 }));

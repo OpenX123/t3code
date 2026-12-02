@@ -78,6 +78,7 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
   const { environments } = useEnvironments();
   const environment = environments.find((entry) => entry.environmentId === environmentId);
   const isConnected = environment?.connection.phase === "connected";
+  const platform = getEnvironmentBrowsePlatform(environment?.serverConfig?.environment.platform.os);
   const canEdit = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const access = useFilesystemReadAccess(environmentId);
   const tracked = member.trackedFolders ?? NO_TRACKED_FOLDERS;
@@ -159,6 +160,7 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
       query: path,
       exactEntryPath: path,
       listedDirectoryPath: null,
+      platform,
     });
     if (folder) await addFolder(folder);
   };
@@ -263,9 +265,7 @@ function CheckoutRepositories({ member }: { member: SidebarProjectGroupMember })
         <AddTrackedFolderDialog
           environmentId={environmentId}
           workspaceRoot={member.workspaceRoot}
-          platform={getEnvironmentBrowsePlatform(
-            environment?.serverConfig?.environment.platform.os,
-          )}
+          platform={platform}
           canBrowse={access.canReadFiles}
           busy={isSaving || listQuery.isPending}
           onAdd={(folder) => void addFolder(folder)}

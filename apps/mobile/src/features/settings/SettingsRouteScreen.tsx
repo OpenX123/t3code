@@ -170,19 +170,19 @@ function environmentsRow(label: string, count: number): SettingsListRow {
 }
 
 function SettingsList(props: { readonly connections: readonly SettingsListRow[] }) {
+  const gt = useGT();
   const connections: readonly SettingsListRow[] =
     Platform.OS === "android"
       ? [
           {
             id: "SettingsAccountDevices",
             icon: "desktopcomputer",
-            label: "设备互联",
+            label: gt`Device connections`,
             target: "SettingsAccountDevices",
           },
           ...props.connections,
         ]
       : props.connections;
-  const gt = useGT();
   const m = useMessages();
   // UIKit's scroll-edge material takes the scroll view's own color; like the chat list, match
   // the sidebar's surface so the bar doesn't darken over content at rest.

@@ -1,5 +1,6 @@
 import { requireOptionalNativeModule } from "expo";
 import { nativeApplicationVersion } from "expo-application";
+import { useGT } from "gt-react-native";
 import { useRef, useState } from "react";
 import { checkArtaiUpdate, type ArtaiUpdate } from "@t3tools/shared/artaiUpdates";
 import { SettingsRow } from "../settings/components/SettingsRow";
@@ -9,6 +10,7 @@ const updater = requireOptionalNativeModule<{
 }>("ArtaiUpdate");
 
 export function ArtaiUpdateRow() {
+  const gt = useGT();
   const [status, setStatus] = useState("");
   const [offer, setOffer] = useState<ArtaiUpdate | null>(null);
   const busy = useRef(false);
@@ -20,20 +22,28 @@ export function ArtaiUpdateRow() {
     busy.current = true;
     setPending(true);
     if (offer) {
-      setStatus("正在下载并校验安装包…");
+      setStatus(gt`Downloading and verifying the installer…`);
       await updater!.install(offer.version, offer.sha256, offer.size).then(
         (opened) =>
-          setStatus(opened ? "请在系统安装器中确认更新" : "允许安装应用后，再点一次下载并安装"),
-        (error: unknown) => setStatus(error instanceof Error ? error.message : "更新失败，请重试"),
+          setStatus(
+            opened
+              ? gt`Confirm the update in the system installer.`
+              : gt`Allow app installs, then tap Download and install again.`,
+          ),
+        (error: unknown) =>
+          setStatus(error instanceof Error ? error.message : gt`Update failed. Try again.`),
       );
     } else {
-      setStatus("正在检查…");
+      setStatus(gt`Checking…`);
       await checkArtaiUpdate(nativeApplicationVersion!, "android-arm64.apk").then(
         (update) => {
           setOffer(update);
-          setStatus(update ? `${(update.size / 1024 / 1024).toFixed(1)} MiB` : "已是当前版本");
+          setStatus(update ? `${(update.size / 1024 / 1024).toFixed(1)} MiB` : gt`Up to date`);
         },
-        (error: unknown) => setStatus(error instanceof Error ? error.message : "检查失败，请重试"),
+        (error: unknown) =>
+          setStatus(
+            error instanceof Error ? error.message : gt`Could not check for updates. Try again.`,
+          ),
       );
     }
     busy.current = false;
@@ -43,7 +53,9 @@ export function ArtaiUpdateRow() {
   return (
     <SettingsRow
       icon="arrow.down.circle"
-      label={offer ? `下载并安装 ${offer.version}` : "检查应用更新"}
+      label={
+        offer ? gt`Download and install ${{ version: offer.version }}` : gt`Check for app updates`
+      }
       value={status || undefined}
       disabled={pending}
       onPress={() => void act()}

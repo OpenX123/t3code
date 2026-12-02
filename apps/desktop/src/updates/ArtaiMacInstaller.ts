@@ -1,15 +1,16 @@
 // @effect-diagnostics nodeBuiltinImport:off -- macOS 安装需要调用系统磁盘映像与签名工具。
-import { execFile, spawn } from "node:child_process";
-import { once } from "node:events";
-import { writeFile } from "node:fs";
-import { mkdtemp, readdir, realpath, rmdir } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
-import { promisify } from "node:util";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as NodeChildProcess from "node:child_process";
+import * as NodeEvents from "node:events";
+import * as NodeFS from "node:fs";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeUtil from "node:util";
 
-const exec = promisify(execFile);
+const exec = NodeUtil.promisify(NodeChildProcess.execFile);
 const prefix = ".t3code-update-";
-const currentBundle = () => resolve(process.execPath, "../../..");
+const currentBundle = () => NodePath.resolve(process.execPath, "../../..");
 const bundleId = "top.artai.t3code";
 
 async function plist(bundle: string, key: string) {
@@ -19,7 +20,7 @@ async function plist(bundle: string, key: string) {
     "raw",
     "-o",
     "-",
-    join(bundle, "Contents/Info.plist"),
+    NodePath.join(bundle, "Contents/Info.plist"),
   ]);
   return stdout.trim();
 }
@@ -51,18 +52,18 @@ export async function verifyMacUpdateArchitecture(executable: string) {
 }
 
 export async function installArtaiMacUpdate(dmgPath: string, version: string) {
-  const destination = await realpath(currentBundle());
+  const destination = await NodeFSP.realpath(currentBundle());
   if (
-    process.arch !== "arm64" ||
+    HostProcess.Architecture.defaultValue() !== "arm64" ||
     !destination.endsWith(".app") ||
     (await plist(destination, "CFBundleIdentifier")) !== bundleId
   )
     throw new Error("当前应用不支持此安装包。");
-  const stage = await mkdtemp(join(dirname(destination), prefix));
+  const stage = await NodeFSP.mkdtemp(NodePath.join(NodePath.dirname(destination), prefix));
   let handedOff = false;
   try {
-    const candidate = join(stage, "candidate.app");
-    const mount = await mkdtemp(join(tmpdir(), "artai-mount-"));
+    const candidate = NodePath.join(stage, "candidate.app");
+    const mount = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "artai-mount-"));
     try {
       await exec("/usr/bin/hdiutil", [
         "attach",
@@ -74,17 +75,17 @@ export async function installArtaiMacUpdate(dmgPath: string, version: string) {
         dmgPath,
       ]);
       try {
-        const bundles = (await readdir(mount, { withFileTypes: true })).filter(
+        const bundles = (await NodeFSP.readdir(mount, { withFileTypes: true })).filter(
           (entry) => entry.isDirectory() && entry.name.endsWith(".app"),
         );
         if (bundles.length !== 1) throw new Error("安装包必须包含一个应用。");
-        const bundle = join(mount, bundles[0]!.name);
+        const bundle = NodePath.join(mount, bundles[0]!.name);
         await exec("/usr/bin/ditto", [bundle, candidate]);
       } finally {
         await exec("/usr/bin/hdiutil", ["detach", mount]);
       }
     } finally {
-      await rmdir(mount).catch(() => {});
+      await NodeFSP.rmdir(mount).catch(() => {});
     }
     const [id, targetVersion, binary, oldSigner, newSigner] = await Promise.all([
       plist(candidate, "CFBundleIdentifier"),
@@ -99,12 +100,12 @@ export async function installArtaiMacUpdate(dmgPath: string, version: string) {
       !binary ||
       binary === "." ||
       binary === ".." ||
-      basename(binary) !== binary ||
+      NodePath.basename(binary) !== binary ||
       oldSigner !== newSigner
     )
       throw new Error("应用标识、版本或签名不匹配，当前版本已保留。");
-    await verifyMacUpdateArchitecture(join(candidate, "Contents/MacOS", binary));
-    const helper = join(destination, "Contents/Resources/platform-connect");
+    await verifyMacUpdateArchitecture(NodePath.join(candidate, "Contents/MacOS", binary));
+    const helper = NodePath.join(destination, "Contents/Resources/platform-connect");
     const flags = process.argv
       .slice(1)
       .filter(
@@ -113,12 +114,12 @@ export async function installArtaiMacUpdate(dmgPath: string, version: string) {
           arg.startsWith("--remote-debugging-port=") ||
           arg === "--use-mock-keychain",
       );
-    const proc = spawn(
+    const proc = NodeChildProcess.spawn(
       helper,
       ["install-macos-update", String(process.pid), destination, stage, ...flags],
       { detached: true, stdio: "ignore" },
     );
-    await once(proc, "spawn");
+    await NodeEvents.EventEmitter.once(proc, "spawn");
     proc.unref();
     handedOff = true;
   } finally {
@@ -132,6 +133,15 @@ export function acknowledgeArtaiMacUpdate() {
   const stage = process.env.T3_ARTAI_UPDATE_STAGE;
   if (!stage) return;
   delete process.env.T3_ARTAI_UPDATE_STAGE;
-  if (dirname(stage) !== dirname(currentBundle()) || !basename(stage).startsWith(prefix)) return;
-  writeFile(join(stage, "ready"), String(process.pid), { flag: "wx", mode: 0o600 }, () => {});
+  if (
+    NodePath.dirname(stage) !== NodePath.dirname(currentBundle()) ||
+    !NodePath.basename(stage).startsWith(prefix)
+  )
+    return;
+  NodeFS.writeFile(
+    NodePath.join(stage, "ready"),
+    String(process.pid),
+    { flag: "wx", mode: 0o600 },
+    () => {},
+  );
 }

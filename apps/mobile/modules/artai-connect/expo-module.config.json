@@ -1,1 +1,6 @@
-{"platforms":["android"],"android":{"modules":["top.artai.connect.ArtaiConnectModule","top.artai.connect.ArtaiUpdateModule"]}}
+{
+  "platforms": ["android"],
+  "android": {
+    "modules": ["top.artai.connect.ArtaiConnectModule", "top.artai.connect.ArtaiUpdateModule"]
+  }
+}

@@ -26,7 +26,10 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
-import { buildConnectAuthorizeRequestUrl, buildConnectClerkAuthorizeUrl } from "@t3tools/shared/connectAuth";
+import {
+  buildConnectAuthorizeRequestUrl,
+  buildConnectClerkAuthorizeUrl,
+} from "@t3tools/shared/connectAuth";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ExternalLauncher from "../process/externalLauncher.ts";
@@ -544,14 +547,19 @@ export const make = Effect.gen(function* () {
       Layer.build,
     );
     // /connect establishes a Clerk session first; /oauth/authorize loses parameters across sign-in.
-    const authorizationUrl = metadata.authorizationEndpoint ? buildConnectClerkAuthorizeUrl({
-      ...metadata, authorizationEndpoint: metadata.authorizationEndpoint, state, challenge,
-    }) : buildConnectAuthorizeRequestUrl({
-      hostedAppUrl,
-      state,
-      challenge,
-      loopbackPort: metadata.loopbackPort,
-    });
+    const authorizationUrl = metadata.authorizationEndpoint
+      ? buildConnectClerkAuthorizeUrl({
+          ...metadata,
+          authorizationEndpoint: metadata.authorizationEndpoint,
+          state,
+          challenge,
+        })
+      : buildConnectAuthorizeRequestUrl({
+          hostedAppUrl,
+          state,
+          challenge,
+          loopbackPort: metadata.loopbackPort,
+        });
     yield* Console.log(formatLoopbackAuthorizationPrompt(authorizationUrl));
     const authorization = yield* waitForLoopbackAuthorization({
       authorizationUrl,

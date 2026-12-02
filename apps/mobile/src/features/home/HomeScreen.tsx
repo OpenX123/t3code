@@ -658,6 +658,8 @@ export function HomeScreen(props: HomeScreenProps) {
   const emptyState = deriveHomeEmptyState(props.catalogState, props.projects.length, m);
 
   if (!hasAnyThreads) {
+    const addConnectionLabel =
+      Platform.OS === "android" ? gt`Device connections` : gt`Add environment`;
     return (
       <View className={containerClassName}>
         <ScreenContent surface={sidebarSurface ? "drawer" : "screen"}>
@@ -678,18 +680,12 @@ export function HomeScreen(props: HomeScreenProps) {
               <EmptyState
                 title={emptyState.title}
                 detail={emptyState.detail}
-                actionLabel={
-                  emptyState.showsAddEnvironment
-                    ? Platform.OS === "android"
-                      ? "设备互联"
-                      : gt`Add environment`
-                    : undefined
-                }
+                actionLabel={emptyState.showsAddEnvironment ? addConnectionLabel : undefined}
                 onAction={emptyState.showsAddEnvironment ? props.onAddConnection : undefined}
                 action={
                   Platform.OS === "android" && emptyState.showsAddEnvironment ? (
                     <FloatingActionButton
-                      label="设备互联"
+                      label={addConnectionLabel}
                       icon="plus"
                       variant="extended"
                       tone="primary"

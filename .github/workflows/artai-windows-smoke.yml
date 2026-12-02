@@ -1,7 +1,7 @@
 name: ArtAI Windows installer smoke
 on:
   workflow_run:
-    workflows: ['ArtAI installers']
+    workflows: ["ArtAI installers"]
     types: [completed]
   workflow_dispatch:
     inputs:

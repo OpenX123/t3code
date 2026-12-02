@@ -14,6 +14,7 @@ const listeners = new Set<() => void>();
 class RelayOperationError extends Schema.TaggedError<RelayOperationError>()("RelayOperationError", {
   message: Schema.String,
 }) {}
+const isRelayOperationError = Schema.is(RelayOperationError);
 function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => listeners.delete(listener);
@@ -100,8 +101,7 @@ export function connectAccountDevice(
     return result.value;
   })()
     .catch((cause: unknown) => {
-      const detail =
-        cause instanceof RelayOperationError ? cause.message : "未能保存中继线路，请重试。";
+      const detail = isRelayOperationError(cause) ? cause.message : "未能保存中继线路，请重试。";
       setFailure(key, detail);
       throw new Error(detail);
     })

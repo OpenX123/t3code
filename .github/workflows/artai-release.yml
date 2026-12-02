@@ -1,7 +1,7 @@
 name: ArtAI installers
 on:
   push:
-    tags: ['artai-v*']
+    tags: ["artai-v*"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -51,7 +51,7 @@ jobs:
           node scripts/smoke-desktop-app.ts --executable "$app/Contents/MacOS/$executable" --artifacts-dir "$RUNNER_TEMP/installed-dmg-smoke"
       - if: matrix.target == 'android'
         uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: '21' }
+        with: { distribution: temurin, java-version: "21" }
       - if: matrix.target == 'android'
         run: |
           out="$PWD/apps/mobile/modules/artai-connect/android/src/main/jniLibs/arm64-v8a"
@@ -97,7 +97,7 @@ jobs:
     permissions: { contents: write }
     steps:
       - uses: actions/download-artifact@v4
-        with: { pattern: 'installer-*', merge-multiple: true, path: installers }
+        with: { pattern: "installer-*", merge-multiple: true, path: installers }
       - working-directory: installers
         env:
           GH_TOKEN: ${{ github.token }}
