@@ -24,6 +24,17 @@ sudo xattr -dr com.apple.quarantine '/Applications/T3Code(Dev).app'
 
 对当前安装执行一次即可，重启后仍有效。日后用下载的安装包覆盖安装，如果新副本再次被加上隔离标记，需重新执行。要让后续安装包免去这一步，发布时需用 Apple Developer ID 签名并完成公证。参见 [Apple 的应用安全说明](https://support.apple.com/zh-cn/102445)。
 
+## 发布记录
+
+公开版本按版本号从早到晚排列。
+
+- [v0.1.0](https://github.com/OpenX123/t3code/releases/tag/artai-v0.1.0)（预发布）
+- [v0.1.1](https://github.com/OpenX123/t3code/releases/tag/artai-v0.1.1)
+- [v0.1.4](https://github.com/OpenX123/t3code/releases/tag/artai-v0.1.4)
+- [v0.1.6](https://github.com/OpenX123/t3code/releases/tag/artai-v0.1.6)
+- [v0.1.7](https://github.com/OpenX123/t3code/releases/tag/artai-v0.1.7)
+- [v0.1.8](https://github.com/OpenX123/t3code/releases/tag/artai-v0.1.8)
+
 ## 开始使用
 
 1. 在电脑上安装并登录至少一个编程代理，例如在终端运行 `codex login` 或 `claude auth login`。在桌面应用中打开项目文件夹并开始会话。各代理的配置见[编程代理安装指南](./docs/user/install.md#providers)。
