@@ -296,7 +296,9 @@ export const make = Effect.gen(function* () {
         ? { serverSelfUpdateProgress: true }
         : {}),
       ...(serverSelfUpdate === "boot-service" ? { serverUpdateStaging: true } : {}),
-      ...(desktopAppUpdate ? { desktopAppUpdate: true, desktopAppChannelSwitch: true } : {}),
+      ...(desktopAppUpdate
+        ? { desktopAppUpdate: true, desktopAppUpdateCheck: true, desktopAppChannelSwitch: true }
+        : {}),
       serverBrowser: true,
       peerLinks: true,
       mcpModeLimitHeader: true,
@@ -304,11 +306,13 @@ export const make = Effect.gen(function* () {
       linkThreadStream: true,
       linkClientPairing: true,
       linkPairingForLink: true,
+      threadImport: true,
       mcpApprovalCodes: true,
       peerLinkPairingCodes: true,
       mcpHostedApproval: true,
       shellThreadFamilies: true,
       shellOlderSettled: true,
+      htmlPreviewTheme: true,
       agentFeedback: true,
     },
   };

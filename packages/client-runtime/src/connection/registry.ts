@@ -114,7 +114,9 @@ export class EnvironmentRegistry extends Context.Service<
       options?: {
         readonly knownAddressOnly?: boolean;
         readonly useRegistrationLabel?: boolean;
-        readonly exclusiveRoute?: boolean;
+        readonly preferRoute?: boolean;
+        readonly replaceRouteId?: string;
+        readonly sshTunnelClaim?: string;
       },
     ) => Effect.Effect<boolean, Persistence.ConnectionPersistenceError | ConnectionBlockedError>;
     /**
@@ -466,23 +468,20 @@ export const make = Effect.gen(function* () {
       Stream.changesWith(
         (previous, current) => Option.getOrNull(previous) === Option.getOrNull(current),
       ),
+      Stream.mapEffect(
+        Option.match({
+          onNone: () => Effect.succeedNone,
+          onSome: () => Effect.option(acquireSupervisor(environmentId)),
+        }),
+      ),
+      Stream.changesWith(
+        (previous, current) => Option.getOrNull(previous) === Option.getOrNull(current),
+      ),
       Stream.switchMap(
         Option.match({
           onNone: () => Stream.empty,
-          onSome: () =>
-            Stream.unwrap(
-              acquireSupervisor(environmentId).pipe(
-                Effect.match({
-                  onFailure: () => Stream.empty,
-                  onSuccess: (supervisor) =>
-                    Stream.provideService(
-                      stream,
-                      EnvironmentSupervisor.EnvironmentSupervisor,
-                      supervisor,
-                    ),
-                }),
-              ),
-            ),
+          onSome: (supervisor) =>
+            Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
         }),
       ),
     );
@@ -587,7 +586,9 @@ export const make = Effect.gen(function* () {
     options?: {
       readonly knownAddressOnly?: boolean;
       readonly useRegistrationLabel?: boolean;
-      readonly exclusiveRoute?: boolean;
+      readonly preferRoute?: boolean;
+      readonly replaceRouteId?: string;
+      readonly sshTunnelClaim?: string;
     },
   ) {
     const registered = connectionRegistrationCatalogEntry(registration);
@@ -611,7 +612,10 @@ export const make = Effect.gen(function* () {
             options?.useRegistrationLabel === true
               ? incoming
               : { ...incoming, target: targetWithLabel(incoming.target, previous.target.label) };
-          const existing = connectionRoutes(previous);
+          const savedRoutes = connectionRoutes(previous);
+          const existing = options?.replaceRouteId
+            ? routesAfterRemoving(savedRoutes, options.replaceRouteId)
+            : savedRoutes;
           const sameAddress = findRouteToSameAddress(existing, route);
           const routes = existing.filter(
             (existing) =>
@@ -620,14 +624,25 @@ export const make = Effect.gen(function* () {
           );
           const next = withRoutes(
             previous,
-            options?.exclusiveRoute ? [route] : upsertRoute(routes, route),
+            options?.preferRoute
+              ? [
+                  route,
+                  ...routes.filter(
+                    (item) => connectionRouteId(item.target) !== connectionRouteId(route.target),
+                  ),
+                ]
+              : upsertRoute(routes, route),
           );
           if (next.addressesChanged) {
             yield* forgetRoutingTrust(environmentId, "register-connection");
           }
           entry = next.entry;
         }
-        yield* registrations.register(registration, persistedRoutes(entry));
+        yield* registrations.register(
+          registration,
+          persistedRoutes(entry),
+          options?.sshTunnelClaim,
+        );
         yield* Ref.update(persistedEnvironmentIds, (current) =>
           new Set(current).add(environmentId),
         );
@@ -965,6 +980,8 @@ export const make = Effect.gen(function* () {
     readonly activeRoute: ConnectionRoute;
     readonly reported: ReadonlyArray<ReportedEndpoint>;
   }) {
+    // Keep lock acquisition interruptible. Once locked, publish the result of a
+    // catalog write even if the session closes while desktop IPC is pending.
     return yield* withLeaseLock(
       input.environmentId,
       Effect.gen(function* () {
@@ -1008,13 +1025,13 @@ export const make = Effect.gen(function* () {
           new Map(current).set(input.environmentId, next),
         );
         return Option.some(next);
-      }),
+      }).pipe(Effect.uninterruptible),
     ).pipe(
-      Effect.catch((error) =>
+      Effect.tapError((error) =>
         Effect.logWarning("Could not save routes learned from the environment.", {
           environmentId: input.environmentId,
           error,
-        }).pipe(Effect.as(Option.none<ConnectionCatalogEntry>())),
+        }),
       ),
     );
   });

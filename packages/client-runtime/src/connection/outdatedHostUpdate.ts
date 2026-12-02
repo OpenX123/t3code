@@ -212,6 +212,20 @@ export const updateOutdatedHost = Effect.fn("clientRuntime.connection.updateOutd
       }),
     ).pipe(Effect.mapError(localizeServerSelfUpdateError));
 
+    if (result.upToDate && !isCompatibleDescriptor(descriptor)) {
+      return yield* new OutdatedHostUpdateError({
+        environmentId,
+        ...translatableMessage(
+          msg(
+            "{host} is on the latest version for its update channel, but its server is incompatible with this client.",
+            {
+              host: descriptor.label,
+            },
+          ),
+        ),
+      });
+    }
+
     yield* onStage("resuming");
     const pollUrls = [
       prepared.httpBaseUrl,

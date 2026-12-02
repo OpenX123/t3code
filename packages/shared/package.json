@@ -3,6 +3,14 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./artaiRelay": {
+      "types": "./src/artaiRelay.ts",
+      "import": "./src/artaiRelay.ts"
+    },
+    "./mermaidRouting": {
+      "types": "./src/mermaidRouting.ts",
+      "import": "./src/mermaidRouting.ts"
+    },
     "./artaiUpdates": {
       "types": "./src/artaiUpdates.ts",
       "import": "./src/artaiUpdates.ts"
@@ -602,6 +610,10 @@
     "./markdownLinks": {
       "types": "./src/markdownLinks.ts",
       "import": "./src/markdownLinks.ts"
+    },
+    "./markdownScriptPunctuationAutolinks": {
+      "types": "./src/markdownScriptPunctuationAutolinks.ts",
+      "import": "./src/markdownScriptPunctuationAutolinks.ts"
     },
     "./fileLinks": {
       "types": "./src/fileLinks.ts",

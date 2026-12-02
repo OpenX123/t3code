@@ -17,6 +17,7 @@ import {
   startAgentOpenedPreviews,
   resetDeviceSessionBaselinesForTests,
 } from "../components/preview/agentOpenedPreviews";
+import { useRightPanelStore } from "../rightPanelStore";
 import { usePreviewMiniPlayerStore } from "../previewMiniPlayerStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { deviceEnvironment, useDeviceState } from "./device";
@@ -88,7 +89,10 @@ it("baselines the first device snapshot without reopening dismissed devices", as
   const stateAtom = Atom.make<AsyncResult.AsyncResult<DeviceServiceState>>(AsyncResult.initial());
   using _subscription = vi.spyOn(deviceEnvironment, "state").mockReturnValue(stateAtom);
   using _store = {
-    [Symbol.dispose]: () => usePreviewMiniPlayerStore.getState().removeThread(threadRef),
+    [Symbol.dispose]: () => {
+      usePreviewMiniPlayerStore.getState().removeThread(threadRef);
+      useRightPanelStore.getState().removeThread(threadRef);
+    },
   };
   using _following = { [Symbol.dispose]: startAgentOpenedPreviews() };
   let loaded = false;
@@ -125,8 +129,12 @@ it("baselines the first device snapshot without reopening dismissed devices", as
       }),
     ),
   );
-  expect(usePreviewMiniPlayerStore.getState().byThreadKey[threadKey]?.source).toEqual({
-    kind: "device",
+  expect(usePreviewMiniPlayerStore.getState().byThreadKey[threadKey]).toBeUndefined();
+  expect(
+    useRightPanelStore
+      .getState()
+      .byThreadKey[threadKey]?.surfaces.find((surface) => surface.kind === "device")?.target,
+  ).toEqual({
     hostId: "local",
     deviceId: "tablet",
     platform: "ios",

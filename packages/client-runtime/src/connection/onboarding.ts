@@ -5,6 +5,7 @@ import { resolveRemotePairingTarget } from "@t3tools/shared/remote";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -44,12 +45,19 @@ import {
 import * as Persistence from "../platform/persistence.ts";
 import * as EnvironmentRegistry from "./registry.ts";
 import { orchestrationProtocolCompatibilityError } from "./compatibility.ts";
-import { connectionRoutes, routeEntry, sshTargetKey } from "./routes.ts";
+import { accountDeviceRouteId, connectionRoutes, routeEntry, sshTargetKey } from "./routes.ts";
 
 export interface PairingConnectionInput {
   readonly pairingUrl?: string;
   readonly host?: string;
   readonly pairingCode?: string;
+  readonly expectedEnvironmentId?: EnvironmentId;
+}
+
+export interface AccountRelayPairingInput {
+  readonly pairingUrl: string;
+  readonly deviceId: string;
+  readonly previousPort?: number;
   readonly expectedEnvironmentId?: EnvironmentId;
 }
 
@@ -74,10 +82,9 @@ export class ConnectionOnboarding extends Context.Service<
       EnvironmentId,
       ConnectionAttemptError | Persistence.ConnectionPersistenceError
     >;
-    readonly registerAccountRelayPairing: (input: {
-      readonly pairingUrl: string;
-      readonly expectedEnvironmentId?: EnvironmentId;
-    }) => Effect.Effect<
+    readonly registerAccountRelayPairing: (
+      input: AccountRelayPairingInput,
+    ) => Effect.Effect<
       EnvironmentId,
       ConnectionAttemptError | Persistence.ConnectionPersistenceError
     >;
@@ -131,7 +138,7 @@ function differentMachineError(label: string) {
 
 export const preparePairingRegistration = Effect.fn(
   "clientRuntime.connection.onboarding.preparePairingRegistration",
-)(function* (input: PairingConnectionInput, accountRelay = false) {
+)(function* (input: PairingConnectionInput, accountRelay?: AccountRelayPairingInput) {
   const target = yield* resolvePairingTarget(input);
   if (accountRelay && !/^http:\/\/127\.0\.0\.1:[0-9]+\/?$/.test(target.httpBaseUrl)) {
     return yield* new ConnectionBlockedError({
@@ -150,7 +157,9 @@ export const preparePairingRegistration = Effect.fn(
   ) {
     return yield* differentMachineError(descriptor.label);
   }
-  const connectionId = bearerConnectionId(descriptor.environmentId, target.httpBaseUrl);
+  const connectionId = accountRelay
+    ? accountDeviceRouteId(descriptor.environmentId, accountRelay.deviceId)
+    : bearerConnectionId(descriptor.environmentId, target.httpBaseUrl);
   const route = {
     target: new BearerConnectionTarget({
       environmentId: descriptor.environmentId,
@@ -225,12 +234,27 @@ export const preparePairingRegistration = Effect.fn(
 
 const registerPairingConnection = Effect.fn(
   "clientRuntime.connection.onboarding.registerPairingConnection",
-)(function* (input: PairingConnectionInput, accountRelay = false) {
+)(function* (input: PairingConnectionInput, accountRelay?: AccountRelayPairingInput) {
   const registration = yield* preparePairingRegistration(input, accountRelay);
   const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
   const knownAddressOnly = !accountRelay && input.expectedEnvironmentId === undefined;
   if (
-    !(yield* registry.register(registration, { knownAddressOnly, exclusiveRoute: accountRelay }))
+    !(yield* registry.register(registration, {
+      knownAddressOnly,
+      ...(accountRelay
+        ? {
+            preferRoute: true,
+            ...(accountRelay.previousPort && accountRelay.expectedEnvironmentId
+              ? {
+                  replaceRouteId: bearerConnectionId(
+                    accountRelay.expectedEnvironmentId,
+                    "http://127.0.0.1:" + accountRelay.previousPort,
+                  ),
+                }
+              : {}),
+          }
+        : {}),
+    }))
   ) {
     return registration.target.environmentId;
   }
@@ -353,7 +377,7 @@ export const prepareBearerConnectionUpdate = Effect.fn(
   });
 });
 
-export const prepareSshRegistration = Effect.fn(
+const provisionSshRegistration = Effect.fn(
   "clientRuntime.connection.onboarding.prepareSshRegistration",
 )(function* (input: SshConnectionInput) {
   const gateway = yield* ClientCapabilities.SshEnvironmentGateway;
@@ -361,7 +385,7 @@ export const prepareSshRegistration = Effect.fn(
   const connectionId = `ssh:${provisioned.environmentId}:${sshTargetKey(provisioned.bootstrap.target)}`;
   const label = input.label?.trim() || provisioned.label || provisioned.bootstrap.target.alias;
 
-  return new SshConnectionRegistration({
+  const registration = new SshConnectionRegistration({
     target: new SshConnectionTarget({
       environmentId: provisioned.environmentId,
       label,
@@ -375,23 +399,52 @@ export const prepareSshRegistration = Effect.fn(
     }),
     credential: new BearerConnectionCredential({ token: provisioned.bearerToken }),
   });
+  return {
+    registration,
+    finishTunnelClaim: provisioned.finishTunnelClaim,
+    sshTunnelClaim: provisioned.bootstrap.tunnelClaim,
+  };
 });
+
+export const prepareSshRegistration = (input: SshConnectionInput) =>
+  provisionSshRegistration(input).pipe(Effect.map(({ registration }) => registration));
 
 const registerSshConnection = Effect.fn(
   "clientRuntime.connection.onboarding.registerSshConnection",
 )(function* (input: SshConnectionInput) {
-  const registration = yield* prepareSshRegistration(input);
-  if (
-    input.expectedEnvironmentId !== undefined &&
-    registration.target.environmentId !== input.expectedEnvironmentId
-  ) {
-    return yield* differentMachineError(registration.target.label);
-  }
   const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
-  yield* registry.register(registration, {
-    knownAddressOnly: input.expectedEnvironmentId === undefined,
-  });
-  return registration.target.environmentId;
+  return yield* Effect.uninterruptibleMask((restore) =>
+    Effect.gen(function* () {
+      const { registration, finishTunnelClaim, sshTunnelClaim } = yield* restore(
+        provisionSshRegistration(input),
+      );
+      const { environmentId, label } = registration.target;
+      // Once the write starts, its outcome must decide whether the tunnel is retained.
+      const registered = yield* Effect.gen(function* () {
+        if (
+          input.expectedEnvironmentId !== undefined &&
+          environmentId !== input.expectedEnvironmentId
+        ) {
+          return yield* differentMachineError(label);
+        }
+        return yield* registry.register(registration, {
+          knownAddressOnly: input.expectedEnvironmentId === undefined,
+          ...(sshTunnelClaim === undefined ? {} : { sshTunnelClaim }),
+        });
+      }).pipe(
+        Effect.onExit(
+          (exit) => finishTunnelClaim?.(Exit.isSuccess(exit) && exit.value) ?? Effect.void,
+        ),
+      );
+      if (registered) {
+        yield* registry.setCompatibility(environmentId, null);
+        yield* registry
+          .setEnabled(environmentId, true)
+          .pipe(Effect.catchTags({ EnvironmentNotRegisteredError: () => Effect.void }));
+      }
+      return environmentId;
+    }),
+  );
 });
 
 /** @public */
@@ -414,7 +467,7 @@ export const make = Effect.gen(function* () {
     ),
     registerAccountRelayPairing: Effect.fnUntraced(
       function* (input) {
-        return yield* registerPairingConnection(input, true);
+        return yield* registerPairingConnection(input, input);
       },
       Effect.provideService(EnvironmentRegistry.EnvironmentRegistry, registry),
       Effect.provideService(ClientCapabilities.ClientPresentation, presentation),

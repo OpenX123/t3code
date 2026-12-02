@@ -104,7 +104,6 @@ import type { LegendListRef } from "@legendapp/list/react";
 import { useAtomValue } from "@effect/atom-react";
 
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
-import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { useDesktopLocalBootstraps } from "../connection/useDesktopLocalBootstraps";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useOpenPanelPullRequestUrl } from "../hooks/useOpenPanelPullRequestUrl";
@@ -123,7 +122,11 @@ import { useClientSettings } from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
 import { configuredHostedAppUrl } from "../hostedPairing";
-import { desktopLocalBackendId } from "../connection/desktopLocal";
+import {
+  desktopLocalBackendId,
+  pickWorkspaceFile,
+  workspacePickerBackendId,
+} from "../connection/desktopLocal";
 import { filesystemEnvironment, useFilesystemReadAccess } from "../state/filesystem";
 import { projectEnvironment } from "../state/projects";
 import { useEnvironmentQuery } from "../state/query";
@@ -749,21 +752,6 @@ function OpenCommandPaletteDialog(props: {
   const canCreateProject = useEnvironmentScope(browseEnvironmentId, AuthOrchestrationOperateScope);
   const browseEnvironment =
     environments.find((environment) => environment.environmentId === browseEnvironmentId) ?? null;
-  const browseEnvironmentIsDesktopLocal =
-    browseEnvironment !== null && isDesktopLocalConnectionTarget(browseEnvironment.entry.target);
-  // pickFolder routes desktop-local environments by pool id, not catalog environmentId.
-  const browseDesktopInstanceId = (() => {
-    if (!browseEnvironmentIsDesktopLocal || browseEnvironment === null) {
-      return null;
-    }
-    const displayUrl = browseEnvironment.displayUrl;
-    if (displayUrl === null) {
-      return null;
-    }
-    return (
-      desktopLocalBootstraps.find((bootstrap) => bootstrap.httpBaseUrl === displayUrl)?.id ?? null
-    );
-  })();
   const sourceControlDiscovery = useEnvironmentQuery(
     browseEnvironmentId === null
       ? null
@@ -1118,8 +1106,14 @@ function OpenCommandPaletteDialog(props: {
     }
   }
 
+  const openProjectFromFileManagerStable = useStableCallback(openProjectFromFileManager);
   const startAddProjectBrowse = async (environmentId: EnvironmentId): Promise<void> => {
     const initialQuery = getAddProjectInitialQueryForEnvironment(environmentId);
+    const environment = environments.find((candidate) => candidate.environmentId === environmentId);
+    if (workspacePickerBackendId(environment?.entry.target) !== null) {
+      await openProjectFromFileManagerStable(environmentId, initialQuery);
+      return;
+    }
     const initialBrowsePath = getBrowseDirectoryPath(initialQuery);
     const browseCwd = getBrowseCwdForEnvironment(environmentId);
     const view: CommandPaletteView = {
@@ -1681,6 +1675,36 @@ function OpenCommandPaletteDialog(props: {
   }
 
   actionItems.push(...currentThreadActionItems);
+
+  const fileEnvironment = environments.find(
+    (candidate) => candidate.environmentId === previewPanelThreadRef?.environmentId,
+  );
+  const fileBackendId = workspacePickerBackendId(fileEnvironment?.entry.target);
+  const fileCwd =
+    activeThread?.worktreePath ?? activeDraftThread?.worktreePath ?? currentProjectCwd;
+  const canReadFile = useEnvironmentScope(
+    previewPanelThreadRef?.environmentId ?? null,
+    AuthFilesystemReadScope,
+  );
+  if (
+    previewPanelThreadRef &&
+    fileCwd &&
+    fileBackendId &&
+    window.desktopBridge?.pickWorkspacePath &&
+    canReadFile
+  ) {
+    actionItems.push({
+      kind: "action",
+      value: "action:open-native-file",
+      searchTerms: ["open file", "browse files", "finder", "explorer"],
+      title: gt("Open file"),
+      icon: <FileSearchIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        const path = await pickWorkspaceFile(fileBackendId, fileCwd);
+        if (path) useRightPanelStore.getState().openFile(previewPanelThreadRef, path);
+      },
+    });
+  }
 
   actionItems.push({
     kind: "action",
@@ -2762,12 +2786,7 @@ function OpenCommandPaletteDialog(props: {
     !isRemoteProjectPending;
   const fileManagerName = getLocalFileManagerName(navigator.platform, messages);
   const canOpenProjectFromFileManager =
-    isBrowsing &&
-    browseEnvironmentId !== null &&
-    (browseEnvironmentId === primaryEnvironmentId ||
-      (browseEnvironmentIsDesktopLocal && browseDesktopInstanceId !== null)) &&
-    typeof window !== "undefined" &&
-    window.desktopBridge !== undefined;
+    isBrowsing && workspacePickerBackendId(browseEnvironment?.entry.target) !== null;
   const fileManagerInitialPath = (() => {
     if (!canOpenProjectFromFileManager) {
       return undefined;
@@ -3001,8 +3020,12 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  const handleOpenProjectFromFileManager = async () => {
-    if (!canOpenProjectFromFileManager || isPickingProjectFolder) {
+  async function openProjectFromFileManager(environmentId: EnvironmentId, initialPath?: string) {
+    const selectedEnvironment = environments.find(
+      (candidate) => candidate.environmentId === environmentId,
+    );
+    const backendId = workspacePickerBackendId(selectedEnvironment?.entry.target);
+    if (backendId === null || isPickingProjectFolder) {
       return;
     }
     const api = readLocalApi();
@@ -3010,6 +3033,9 @@ function OpenCommandPaletteDialog(props: {
       return;
     }
 
+    const platform = getEnvironmentBrowsePlatform(
+      selectedEnvironment?.serverConfig?.environment.platform.os,
+    );
     const closeProjectView = captureProjectViewClose();
     const paletteAtPick = useCommandPaletteStore.getState();
     const flowGeneration = cloneLookupGeneration.current;
@@ -3023,19 +3049,19 @@ function OpenCommandPaletteDialog(props: {
     let desktopWslState: DesktopWslState | null = null;
     try {
       desktopWslState =
-        browseEnvironmentId === primaryEnvironmentId && browseEnvironmentPlatform === "Linux"
+        environmentId === primaryEnvironmentId && platform === "Linux"
           ? ((await window.desktopBridge?.getWslState().catch(() => null)) ?? null)
           : null;
       // WSL-only primaries need their pool id from desktop settings; the native picker converts WSL UNC
       // paths.
       const pickerTargetEnvironmentId = resolveProjectPickerTarget({
-        browseEnvironmentId,
+        browseEnvironmentId: environmentId,
         primaryEnvironmentId,
-        desktopInstanceId: browseDesktopInstanceId,
+        desktopInstanceId: backendId === PRIMARY_LOCAL_ENVIRONMENT_ID ? null : backendId,
         wslConfiguration: desktopWslState,
       });
       const pickerOptions = {
-        ...(fileManagerInitialPath ? { initialPath: fileManagerInitialPath } : {}),
+        ...(initialPath ? { initialPath } : {}),
         ...(pickerTargetEnvironmentId ? { targetEnvironmentId: pickerTargetEnvironmentId } : {}),
       };
       if (!cloneSelectionIsStale()) {
@@ -3045,6 +3071,7 @@ function OpenCommandPaletteDialog(props: {
       }
     } catch {
       setIsPickingProjectFolder(false);
+      toastManager.add({ type: "error", title: gt("Couldn't open the folder picker") });
       return;
     }
     setIsPickingProjectFolder(false);
@@ -3130,13 +3157,21 @@ function OpenCommandPaletteDialog(props: {
         getCloneDestinationForPickedFolder({
           pickedPath,
           cloneDirectoryName: pinnedCloneDirectoryName,
-          caseSensitive: !isWindowsPlatform(browseEnvironmentPlatform),
+          caseSensitive: !isWindowsPlatform(platform),
         }),
       );
       return;
     }
-    await handleAddProject(pickedPath, closeProjectView);
-  };
+    await handleAddProjectForEnvironment(
+      {
+        environmentId,
+        rawCwd: pickedPath,
+        platform,
+        currentProjectCwd: getBrowseCwdForEnvironment(environmentId),
+      },
+      closeProjectView,
+    );
+  }
 
   const submitButtonId = useId();
   const browseSubmitLabel =
@@ -3213,7 +3248,8 @@ function OpenCommandPaletteDialog(props: {
     <CommandFooterAction
       disabled={isPickingProjectFolder}
       onClick={() => {
-        void handleOpenProjectFromFileManager();
+        if (browseEnvironmentId !== null)
+          void openProjectFromFileManager(browseEnvironmentId, fileManagerInitialPath);
       }}
     >
       {gt("Open in {app}", { app: fileManagerName })}

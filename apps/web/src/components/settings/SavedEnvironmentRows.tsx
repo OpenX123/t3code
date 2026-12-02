@@ -203,6 +203,7 @@ export function SavedBackendListRow({
   };
   const { copyToClipboard: copyMcpUrl } = useCopyMcpUrl();
   const versionMismatch = resolveServerConfigVersionMismatch(environment.serverConfig, messages);
+  const canCheckDesktopUpdates = supportsDesktopAppUpdate(environment.serverConfig);
   const serverUpdateState = useAtomValue(serverEnvironment.updateStateAtom(environmentId));
   const resumingServerUpdate =
     serverUpdateState.status === "running" && serverUpdateState.stage === "resuming";
@@ -258,7 +259,7 @@ export function SavedBackendListRow({
   const showUpdateAction =
     enabled &&
     isConnected &&
-    versionMismatch !== null &&
+    (versionMismatch !== null || canCheckDesktopUpdates) &&
     (serverUpdateState.status === "idle" || serverUpdateState.status === "failed");
 
   const statusTooltip = `${
@@ -423,9 +424,15 @@ export function SavedBackendListRow({
           })}
           selfUpdate={resolveServerSelfUpdateCapability(environment.serverConfig)}
           installation={environment.serverConfig?.environment.capabilities.serverInstallation}
-          desktopAppUpdate={supportsDesktopAppUpdate(environment.serverConfig)}
-          targetVersion={versionMismatch.clientVersion}
-          label={serverUpdateState.status === "failed" ? gt("Retry update") : gt("Update")}
+          desktopAppUpdate={canCheckDesktopUpdates}
+          targetVersion={versionMismatch?.clientVersion ?? serverVersion ?? APP_VERSION}
+          label={
+            serverUpdateState.status === "failed"
+              ? gt("Retry update")
+              : canCheckDesktopUpdates
+                ? gt("Check for updates")
+                : gt("Update")
+          }
           appearance="icon"
         />
       ) : null}
@@ -706,10 +713,16 @@ function ConfiguredCloudLinkRow({
     </Button>
   );
   const refreshLinkState = useEffectEvent(cloudLinkState.refresh);
+  // The onboarding dialog keeps this atom mounted from app start, so its revalidate-on-mount never
+  // fires for this row. Refresh on open, but leave a read that is still running to answer.
+  const refreshOnOpen = useEffectEvent(() => {
+    if (!cloudLinkState.isPending) cloudLinkState.refresh();
+  });
   // The server rechecks reachability when the tunnel's 30 s readiness poll changes.
   // Poll while mounted, so a failed read does not stop later ones.
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- 30 s interval that refreshes the cloud link reachability while mounted
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes the cloud link state on open and every 30 s while mounted
   useEffect(() => {
+    refreshOnOpen();
     const interval = window.setInterval(() => refreshLinkState(), 30_000);
     return () => window.clearInterval(interval);
   }, []);

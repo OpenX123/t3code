@@ -351,6 +351,19 @@ function ProjectDetail({
     setIsSavingFavicon(false);
   };
 
+  const chooseFaviconFile = async () => {
+    if (!pickProjectFavicon) {
+      setFaviconPickerOpen(true);
+      return;
+    }
+    const result = await settlePromise(() => pickProjectFavicon(filePickerProject.workspaceRoot));
+    if (result._tag === "Failure") {
+      toastManager.add({ type: "error", title: gt("Could not open image picker") });
+    } else if (result.value) {
+      await setProjectIcon({ faviconPath: result.value, projectIcon: null });
+    }
+  };
+
   const hasMultipleCheckouts = group.memberProjects.length > 1;
   const canResetScratchTitle =
     group.memberProjects.every((member) => member.isScratch) &&
@@ -635,7 +648,7 @@ function ProjectDetail({
                   type="button"
                   aria-label={gt("Choose a project icon file")}
                   disabled={isSavingFavicon || !canEditGroup}
-                  onClick={() => setFaviconPickerOpen(true)}
+                  onClick={() => void chooseFaviconFile()}
                 >
                   <T>Choose file</T>
                 </Button>
@@ -741,9 +754,6 @@ function ProjectDetail({
         cwd={filePickerProject.workspaceRoot}
         environmentId={filePickerProject.environmentId}
         onOpenChange={setFaviconPickerOpen}
-        {...(pickProjectFavicon
-          ? { onPickExternal: () => pickProjectFavicon(filePickerProject.workspaceRoot) }
-          : {})}
         onSelect={(path) => void setProjectIcon({ faviconPath: path, projectIcon: null })}
         open={faviconPickerOpen && canEditGroup}
         projectName={group.displayName}

@@ -138,7 +138,7 @@ export function retryFailedUpdateRunServers(
     void update(target, { quiet: true }).then((outcome) =>
       settleUpdateRunMachine(
         target.environmentId,
-        outcome.status === "updated"
+        outcome.status === "updated" || outcome.status === "up-to-date"
           ? providerFailure
           : outcome.status === "failed"
             ? outcome.message

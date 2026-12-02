@@ -40,6 +40,22 @@ const response = (online: boolean) => ({
   json: async () => [{ id: "desktop", name: "Office", online }],
 });
 
+it("一台目标离线时显示该阶段并保持另一台连接，下次成功清除错误", async () => {
+  a.request.mockResolvedValue({
+    ok: true,
+    json: async () => ["one", "two"].map((id) => ({ id, name: "Office", online: true })),
+  });
+  a.pair.mockRejectedValueOnce(new Error("artai:device-offline"));
+  const discovery = await import("./artai-discovery");
+  await discovery.refreshDevices();
+  expect(discovery.getDevices()[0]?.relayIssue).toContain("离线");
+  expect(discovery.getDevices()[1]?.relayIssue).toBeUndefined();
+  expect(a.bindEnvironment.mock.calls.map((call) => call[1])).toEqual(["two"]);
+  await discovery.refreshDevices();
+  expect(discovery.getDevices()[0]?.relayIssue).toBeUndefined();
+  expect(a.bindEnvironment.mock.calls.map((call) => call[1])).toEqual(["two", "one"]);
+});
+
 it("同账号登录后在后台连接在线电脑，已注册设备轮询期间不重复配对，重新上线时恢复", async () => {
   a.request.mockResolvedValue(response(true));
   const discovery = await import("./artai-discovery");
@@ -48,6 +64,7 @@ it("同账号登录后在后台连接在线电脑，已注册设备轮询期间�
   expect(a.pair).toHaveBeenCalledTimes(1);
   expect(a.run).toHaveBeenCalledWith({}, "register", {
     pairingUrl: "http://127.0.0.1:12000/#token=test",
+    deviceId: "desktop",
     expectedEnvironmentId: "existing-env",
   });
   a.request.mockResolvedValueOnce(response(false));
@@ -74,4 +91,22 @@ it("远端撤销后清理旧监听，目录查询失败保留线路，退出期�
   expect(a.forgetRoute).toHaveBeenCalledWith("authorized", "removed");
   expect(a.run).toHaveBeenCalledTimes(1);
   expect(a.bindEnvironment).not.toHaveBeenCalled();
+});
+
+it("移除设备时等待未完成的配对，并阻止重复发现重新写入绑定", async () => {
+  const discovery = await import("./artai-discovery");
+  const grant = Promise.withResolvers<string>();
+  a.pair.mockReturnValue(grant.promise);
+  const pairing = discovery.connectDevice("office");
+  const remove = vi.fn(async () => {
+    expect(a.bindEnvironment).toHaveBeenCalledWith("authorized", "office", "existing-env");
+    await discovery.forgetLocalRoute("authorized", "office");
+  });
+  const removal = discovery.withDeviceRemoval("office", remove);
+  await expect(discovery.connectDevice("office")).rejects.toThrow("正在移除");
+  expect(remove).not.toHaveBeenCalled();
+  grant.resolve("http://127.0.0.1:12000/#token=test");
+  await Promise.all([pairing, removal]);
+  expect(a.forgetRoute).toHaveBeenCalledWith("authorized", "office");
+  expect(a.pair).toHaveBeenCalledOnce();
 });

@@ -175,7 +175,7 @@ export const listen: Effect.Effect<
             ? ([Option.none<typeof current.value>(), Option.none()] as const)
             : ([current, current] as const),
         );
-        if (Option.isSome(prepared) && prepared.value.status !== "failed") {
+        if (!request.checkOnly && Option.isSome(prepared) && prepared.value.status !== "failed") {
           const state = yield* updates.getState;
           if (
             prepared.value.status === "prepared" &&
@@ -276,6 +276,20 @@ export const listen: Effect.Effect<
           state: DesktopUpdateState,
         ): Effect.fn.Return<boolean, never, Scope.Scope> {
           const next = nextRemoteDesktopUpdateStep(state, attempts, disabledReason);
+          if (request.checkOnly && (next.action === "install" || next.action === "download")) {
+            const availableVersion = state.downloadedVersion ?? state.availableVersion;
+            yield* publishReport(
+              { ...state, availableVersion },
+              availableVersion === null
+                ? {
+                    outcome: "failed",
+                    reason: "The desktop updater did not report a release version.",
+                  }
+                : { outcome: "available" },
+              request.requestId,
+            );
+            return true;
+          }
           switch (next.action) {
             case "wait":
               return false;

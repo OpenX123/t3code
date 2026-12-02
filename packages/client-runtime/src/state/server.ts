@@ -27,6 +27,7 @@ import {
   WS_METHODS,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Equal from "effect/Equal";
 import * as Deferred from "effect/Deferred";
@@ -485,6 +486,7 @@ const cachedConfigSnapshotEvent = (config: ServerConfig): ServerConfigStreamEven
 });
 
 export interface ServerConfigSubscriptionOptions {
+  readonly omitKeybindings?: boolean;
   readonly environmentThemes?: boolean;
   readonly usageLimitSources?: boolean;
   readonly hostPressure?: boolean;
@@ -532,7 +534,8 @@ function withFetchedMachineCatalogs(
 }
 
 // Configs are JSON-shaped. Missing and undefined object fields persist identically.
-function sameCacheValue(previous: unknown, next: unknown): boolean {
+// `ignoreCheckStamps` treats `checkedAt` fields as equal.
+function sameCacheValue(previous: unknown, next: unknown, ignoreCheckStamps = false): boolean {
   if (previous === next) return true;
   if (
     previous === null ||
@@ -547,7 +550,7 @@ function sameCacheValue(previous: unknown, next: unknown): boolean {
       return false;
     }
     for (let index = 0; index < previous.length; index += 1) {
-      if (!sameCacheValue(previous[index], next[index])) return false;
+      if (!sameCacheValue(previous[index], next[index], ignoreCheckStamps)) return false;
     }
     return true;
   }
@@ -560,11 +563,19 @@ function sameCacheValue(previous: unknown, next: unknown): boolean {
   const before = previous as Record<string, unknown>;
   const after = next as Record<string, unknown>;
   return (
-    Object.keys(before).every((key) =>
-      sameCacheValue(before[key], Object.hasOwn(after, key) ? after[key] : undefined),
+    Object.keys(before).every(
+      (key) =>
+        (ignoreCheckStamps && key === "checkedAt") ||
+        sameCacheValue(
+          before[key],
+          Object.hasOwn(after, key) ? after[key] : undefined,
+          ignoreCheckStamps,
+        ),
     ) && Object.keys(after).every((key) => Object.hasOwn(before, key) || after[key] === undefined)
   );
 }
+
+const CHECK_STAMP_SAVE_INTERVAL_MS = 5 * 60_000;
 
 export const makeEnvironmentServerConfigState = Effect.fn("EnvironmentServerConfigState.make")(
   function* (
@@ -595,7 +606,8 @@ export const makeEnvironmentServerConfigState = Effect.fn("EnvironmentServerConf
     );
     const persistence = yield* Queue.sliding<ServerConfig>(1);
     const pendingPersistence = yield* Ref.make<Option.Option<ServerConfig>>(Option.none());
-    let lastPersisted: ServerConfig | undefined;
+    let lastPersisted = Option.getOrUndefined(cachedConfig);
+    let lastPersistedAt = 0;
 
     const persist = Effect.fn("EnvironmentServerConfigState.persist")(function* (
       config: ServerConfig,
@@ -614,6 +626,16 @@ export const makeEnvironmentServerConfigState = Effect.fn("EnvironmentServerConf
       if (lastPersisted !== undefined && sameCacheValue(lastPersisted, cacheable)) {
         return true;
       }
+      // Hosts re-stamp every provider's `checkedAt` each status check, every few seconds across
+      // several hosts, and each save re-encodes the whole config with its model lists.
+      const now = yield* Clock.currentTimeMillis;
+      if (
+        lastPersisted !== undefined &&
+        now - lastPersistedAt < CHECK_STAMP_SAVE_INTERVAL_MS &&
+        sameCacheValue(lastPersisted, cacheable, true)
+      ) {
+        return true;
+      }
       const saved = yield* cache.saveServerConfig(environmentId, cacheable).pipe(
         Effect.as(true),
         Effect.catch((error) =>
@@ -626,7 +648,10 @@ export const makeEnvironmentServerConfigState = Effect.fn("EnvironmentServerConf
           ),
         ),
       );
-      if (saved) lastPersisted = cacheable;
+      if (saved) {
+        lastPersisted = cacheable;
+        lastPersistedAt = now;
+      }
       return saved;
     });
 
@@ -660,6 +685,7 @@ export const makeEnvironmentServerConfigState = Effect.fn("EnvironmentServerConf
     // Written and read inside the one update loop below.
     let fetchedCatalogs: ReadonlyArray<FetchedMachineCatalog> = [];
     const configUpdates = subscribe(WS_METHODS.subscribeServerConfig, {
+      ...(subscription.omitKeybindings === true ? { omitKeybindings: true } : {}),
       ...(subscription.environmentThemes === true ? { environmentThemes: true } : {}),
       ...(subscription.usageLimitSources === true ? { usageLimitSources: true } : {}),
       ...(subscription.hostPressure === true ? { hostPressure: true } : {}),
@@ -968,6 +994,7 @@ export function createServerEnvironmentAtoms<R, E>(
     readonly initialConfigValueAtom: (
       environmentId: EnvironmentId,
     ) => Atom.Atom<ServerConfig | null>;
+    readonly omitKeybindings?: boolean;
     readonly environmentThemes?: boolean;
     readonly usageLimitSources?: boolean;
     readonly hostPressure?: boolean;
@@ -997,6 +1024,7 @@ export function createServerEnvironmentAtoms<R, E>(
         serverConfigStateChanges(
           environmentId,
           {
+            ...(options.omitKeybindings === true ? { omitKeybindings: true } : {}),
             ...(options.environmentThemes === true ? { environmentThemes: true } : {}),
             ...(options.usageLimitSources === true ? { usageLimitSources: true } : {}),
             ...(options.hostPressure === true ? { hostPressure: true } : {}),
@@ -1155,8 +1183,8 @@ export function createServerEnvironmentAtoms<R, E>(
 
             const supportsProgress =
               currentConfig?.environment.capabilities.serverSelfUpdateProgress === true;
-            const updateResult: ServerSelfUpdateResult = supportsProgress
-              ? yield* Effect.gen(function* () {
+            const requestUpdate = supportsProgress
+              ? Effect.gen(function* () {
                   let receivedProgress = false;
                   const terminal = yield* Ref.make<Option.Option<ServerSelfUpdateResult>>(
                     Option.none(),
@@ -1211,7 +1239,7 @@ export function createServerEnvironmentAtoms<R, E>(
                     accepted,
                   );
                 })
-              : yield* Effect.gen(function* () {
+              : Effect.gen(function* () {
                   const selfUpdateMethod = currentConfig?.environment.capabilities.serverSelfUpdate;
                   const exit = yield* environmentRegistry
                     .run(
@@ -1237,6 +1265,29 @@ export function createServerEnvironmentAtoms<R, E>(
                   }
                   return yield* Effect.failCause(exit.cause);
                 });
+            const updateResult: ServerSelfUpdateResult = yield* requestUpdate.pipe(
+              Effect.catch((error) => {
+                if (
+                  currentConfig?.environment.capabilities.serverSelfUpdate === "desktop-managed" &&
+                  target.input.channel === undefined &&
+                  isServerSelfUpdateError(error)
+                ) {
+                  const version =
+                    /^The T3 Code desktop app on this machine is already up to date on (\S+)\.$/.exec(
+                      error.reason,
+                    )?.[1];
+                  if (version)
+                    return Effect.succeed({
+                      targetVersion: version,
+                      method: "desktop-app" as const,
+                      upToDate: true as const,
+                    });
+                }
+                return Effect.fail(error);
+              }),
+            );
+
+            if (target.input.checkOnly) return updateResult;
 
             if (
               updateResult.method === "desktop-app" &&
@@ -1275,9 +1326,10 @@ export function createServerEnvironmentAtoms<R, E>(
         // A track switch's desktop host already on its track's newest build only saved the
         // track; nothing restarts.
         if (
-          result.method === "desktop-app" &&
-          result.desktopUpdateToken === undefined &&
-          result.targetVersion === fromVersion
+          target.input.checkOnly ||
+          (result.method === "desktop-app" &&
+            result.desktopUpdateToken === undefined &&
+            (result.upToDate === true || result.targetVersion === fromVersion))
         ) {
           atomRegistry.set(stateAtom, IDLE_SERVER_UPDATE_STATE);
           return result;

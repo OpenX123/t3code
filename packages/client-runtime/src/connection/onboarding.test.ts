@@ -376,6 +376,53 @@ describe("connection onboarding", () => {
     },
   );
 
+  it.effect("turns a switched-off environment back on when connected over SSH", () => {
+    const target = {
+      alias: "devbox",
+      hostname: "devbox.example.test",
+      username: "developer",
+      port: 22,
+    };
+    const settlements: boolean[] = [];
+    return Effect.gen(function* () {
+      const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+      const onboarding = yield* Onboarding.ConnectionOnboarding;
+      yield* registerSwitchedOffEnvironment;
+
+      const environmentId = yield* onboarding.registerSsh({
+        target,
+        expectedEnvironmentId: PAIRED_ENVIRONMENT_ID,
+      });
+
+      expect(environmentId).toBe(PAIRED_ENVIRONMENT_ID);
+      const entry = (yield* SubscriptionRef.get(registry.entries)).get(environmentId);
+      expect(entry?.enabled).toBe(true);
+      expect(entry?.unsupportedReason).toBeUndefined();
+      expect(entry?.target.label).toBe("Old label");
+      expect(settlements).toEqual([true]);
+    }).pipe(
+      Effect.provide(
+        layerPairingOnboarding(undefined, [], () =>
+          Effect.succeed({
+            environmentId: PAIRED_ENVIRONMENT_ID,
+            label: "Remote development box",
+            bootstrap: {
+              target,
+              httpBaseUrl: "http://127.0.0.1:3201",
+              wsBaseUrl: "ws://127.0.0.1:3201",
+              pairingToken: "pairing-token",
+            },
+            bearerToken: "bearer-token",
+            finishTunnelClaim: (retain) =>
+              Effect.sync(() => {
+                settlements.push(retain);
+              }),
+          }),
+        ),
+      ),
+    );
+  });
+
   it.effect("refuses a new address when the environment is saved during the exchange", () => {
     let reached!: () => void;
     let release!: () => void;
@@ -451,7 +498,7 @@ describe("connection onboarding", () => {
     }).pipe(Effect.provide(layerPairingOnboarding())),
   );
 
-  it.effect("账号中继恢复同一环境时替换旧线路并保留环境身份", () =>
+  it.effect("账号中继换端口后优先连接同一环境并保留用户添加的线路", () =>
     Effect.gen(function* () {
       const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
       const onboarding = yield* Onboarding.ConnectionOnboarding;
@@ -460,12 +507,16 @@ describe("connection onboarding", () => {
         const url = `http://127.0.0.1:${port}`;
         const environmentId = yield* onboarding.registerAccountRelayPairing({
           pairingUrl: url + "/#token=test",
+          deviceId: "office",
           ...(port === 31002 ? { expectedEnvironmentId: PAIRED_ENVIRONMENT_ID } : {}),
         });
         expect(environmentId).toBe(PAIRED_ENVIRONMENT_ID);
         const entry = (yield* SubscriptionRef.get(registry.entries)).get(environmentId)!;
         expect(entry.enabled).toBe(true);
-        expect(connectionRoutes(entry).map(routeHttpBaseUrl)).toEqual([url + "/"]);
+        expect(connectionRoutes(entry).map(routeHttpBaseUrl)).toEqual([
+          url + "/",
+          PAIRED_PROFILE.httpBaseUrl,
+        ]);
       }
     }).pipe(Effect.provide(layerPairingOnboarding())),
   );
@@ -476,6 +527,7 @@ describe("connection onboarding", () => {
       const error = yield* onboarding
         .registerAccountRelayPairing({
           pairingUrl: "https://example.org/#token=test",
+          deviceId: "office",
         })
         .pipe(Effect.flip);
       expect(error._tag).toBe("ConnectionBlockedError");

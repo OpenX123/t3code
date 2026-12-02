@@ -25,6 +25,8 @@ it("登录后自动连接账号内的在线电脑", async () => {
   };
   using _bridge = stubGlobal("desktopBridge", { platformAccount: account });
   await using _screen = await render(<AccountRelayCoordinator />);
-  await vi.waitFor(() => expect(connect).toHaveBeenCalledWith(account, "artai-user", "work"));
+  await vi.waitFor(() =>
+    expect(connect).toHaveBeenCalledWith(account, "artai-user", "work", undefined),
+  );
   expect(connect).toHaveBeenCalledTimes(1);
 });

@@ -82,6 +82,30 @@ function terminalReports(reports: DesktopUpdateStatusReport[]): DesktopUpdateSta
 }
 
 describe("DesktopRemoteUpdates", () => {
+  it.effect("reports the desktop feed offer without downloading or preparing it", () => {
+    const harness = makeHarness();
+
+    return runRemoteUpdatesTest(harness, ({ reports, requests, commits }) =>
+      Effect.gen(function* () {
+        yield* Queue.offer(requests, { ...request("check-only"), checkOnly: true });
+        yield* settle;
+        harness.emit("update-available", { version: "1.2.4" });
+        yield* settle;
+        assert.equal(terminalReports(reports)[0]?.outcome, "available");
+        assert.equal(terminalReports(reports)[0]?.state.availableVersion, "1.2.4");
+        assert.equal(harness.downloadCount(), 0);
+        yield* Queue.offer(commits, {
+          version: 1,
+          type: "commitDesktopUpdate",
+          requestId: "check-only",
+        });
+        yield* settle;
+        assert.equal(harness.quitAndInstalls(), 0);
+        assert.equal(terminalReports(reports).at(-1)?.outcome, "failed");
+      }),
+    );
+  });
+
   it.effect("drives check, download, and install with no local confirmation", () => {
     const harness = makeHarness();
 

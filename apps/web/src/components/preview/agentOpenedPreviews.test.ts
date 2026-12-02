@@ -22,8 +22,8 @@ import {
 import { useRightPanelStore } from "../../rightPanelStore";
 import {
   applyDeviceSnapshot,
+  dockFloatingPreviewInPanel,
   floatBrowserSurface,
-  floatDeviceSurface,
   floatPanelSurfaceOnClose,
   followPreviewSessions,
   resetDeviceSessionBaselinesForTests,
@@ -74,7 +74,7 @@ const deviceState = (input: {
     revision: 0,
   }) as unknown as DeviceServiceState;
 
-const floating = { sheetLayout: false, autoShowFloatingPreview: true };
+const wide = { sheetLayout: false };
 
 function setup() {
   resetPreviewStateForTests();
@@ -83,47 +83,47 @@ function setup() {
   useRightPanelStore.setState({ byThreadKey: {} });
 }
 
+const devicePanel = (key = threadKey) =>
+  useRightPanelStore
+    .getState()
+    .byThreadKey[key]?.surfaces.find((surface) => surface.kind === "device");
+
 const miniPlayerSource = () => usePreviewMiniPlayerStore.getState().byThreadKey[threadKey]?.source;
 
 describe("applyDeviceSnapshot", () => {
-  it("treats the first snapshot as a baseline and floats sessions that start later", () => {
+  it("treats the first snapshot as a baseline and docks sessions that start later", () => {
     setup();
-    applyDeviceSnapshot(ref.environmentId, deviceState({ sessions: [session] }), floating);
+    applyDeviceSnapshot(ref.environmentId, deviceState({ sessions: [session] }), wide);
     expect(miniPlayerSource()).toBeUndefined();
 
-    applyDeviceSnapshot(ref.environmentId, deviceState({ sessions: [] }), floating);
-    applyDeviceSnapshot(ref.environmentId, deviceState({ sessions: [session] }), floating);
-    expect(miniPlayerSource()).toMatchObject({ kind: "device", deviceId: "pixel" });
+    applyDeviceSnapshot(ref.environmentId, deviceState({ sessions: [] }), wide);
+    applyDeviceSnapshot(ref.environmentId, deviceState({ sessions: [session] }), wide);
+    expect(devicePanel()?.target?.deviceId).toBe("pixel");
+    expect(miniPlayerSource()).toBeUndefined();
   });
 
   it("opens a session once its device summary arrives", () => {
     setup();
-    applyDeviceSnapshot(ref.environmentId, deviceState({}), floating);
-    applyDeviceSnapshot(
-      ref.environmentId,
-      deviceState({ sessions: [session], devices: [] }),
-      floating,
-    );
+    applyDeviceSnapshot(ref.environmentId, deviceState({}), wide);
+    applyDeviceSnapshot(ref.environmentId, deviceState({ sessions: [session], devices: [] }), wide);
     expect(miniPlayerSource()).toBeUndefined();
 
-    applyDeviceSnapshot(ref.environmentId, deviceState({ sessions: [session] }), floating);
-    expect(miniPlayerSource()).toMatchObject({ kind: "device", name: "Pixel 8" });
+    applyDeviceSnapshot(ref.environmentId, deviceState({ sessions: [session] }), wide);
+    expect(devicePanel()?.target?.name).toBe("Pixel 8");
   });
 
-  it("opens a panel tab once when floating previews are off, and nothing in sheet layouts", () => {
+  it("opens a panel tab once on wide screens and leaves narrow chats visible", () => {
     setup();
-    const panel = { sheetLayout: false, autoShowFloatingPreview: false };
-    applyDeviceSnapshot(ref.environmentId, deviceState({}), { ...panel, sheetLayout: true });
+    applyDeviceSnapshot(ref.environmentId, deviceState({}), { sheetLayout: true });
     applyDeviceSnapshot(ref.environmentId, deviceState({ sessions: [session] }), {
-      ...panel,
       sheetLayout: true,
     });
     expect(useRightPanelStore.getState().byThreadKey[threadKey]).toBeUndefined();
 
-    applyDeviceSnapshot(ref.environmentId, deviceState({}), panel);
-    applyDeviceSnapshot(ref.environmentId, deviceState({ sessions: [session] }), panel);
-    applyDeviceSnapshot(ref.environmentId, deviceState({}), panel);
-    applyDeviceSnapshot(ref.environmentId, deviceState({ sessions: [session] }), panel);
+    applyDeviceSnapshot(ref.environmentId, deviceState({}), wide);
+    applyDeviceSnapshot(ref.environmentId, deviceState({ sessions: [session] }), wide);
+    applyDeviceSnapshot(ref.environmentId, deviceState({}), wide);
+    applyDeviceSnapshot(ref.environmentId, deviceState({ sessions: [session] }), wide);
     const devices = useRightPanelStore
       .getState()
       .byThreadKey[threadKey]?.surfaces.filter((surface) => surface.kind === "device");
@@ -140,62 +140,34 @@ describe("applyDeviceSnapshot", () => {
       platform: "android",
       name: "Pixel 8",
     });
-    applyDeviceSnapshot(ref.environmentId, deviceState({ sessions: [session] }), floating);
+    applyDeviceSnapshot(ref.environmentId, deviceState({ sessions: [session] }), wide);
     expect(miniPlayerSource()).toMatchObject({ kind: "device" });
 
-    applyDeviceSnapshot(ref.environmentId, deviceState({ sessions: [] }), floating);
+    applyDeviceSnapshot(ref.environmentId, deviceState({ sessions: [] }), wide);
     expect(miniPlayerSource()).toBeUndefined();
   });
 
   it("opens a session that ended and reopened between two snapshots", () => {
     setup();
-    applyDeviceSnapshot(ref.environmentId, deviceState({ sessions: [session] }), floating);
+    applyDeviceSnapshot(ref.environmentId, deviceState({ sessions: [session] }), wide);
     expect(miniPlayerSource()).toBeUndefined();
 
     const reopened = { ...session, openedAt: "2026-01-01T00:05:00.000Z" };
-    applyDeviceSnapshot(ref.environmentId, deviceState({ sessions: [reopened] }), floating);
-    expect(miniPlayerSource()).toMatchObject({ kind: "device", deviceId: "pixel" });
+    applyDeviceSnapshot(ref.environmentId, deviceState({ sessions: [reopened] }), wide);
+    expect(devicePanel()?.target?.deviceId).toBe("pixel");
   });
 
   it("opens a device for a thread that had no sessions when the baseline was taken", () => {
     setup();
     const otherRef = scopeThreadRef(ref.environmentId, ThreadId.make("thread-2"));
-    applyDeviceSnapshot(ref.environmentId, deviceState({ sessions: [session] }), floating);
+    applyDeviceSnapshot(ref.environmentId, deviceState({ sessions: [session] }), wide);
     applyDeviceSnapshot(
       ref.environmentId,
       deviceState({ sessions: [session, { ...session, threadId: otherRef.threadId }] }),
-      floating,
+      wide,
     );
     expect(miniPlayerSource()).toBeUndefined();
-    expect(
-      usePreviewMiniPlayerStore.getState().byThreadKey[scopedThreadKey(otherRef)]?.source,
-    ).toMatchObject({ kind: "device", deviceId: "pixel" });
-  });
-});
-
-describe("floatDeviceSurface", () => {
-  const source = {
-    kind: "device",
-    hostId: "local",
-    deviceId: "pixel",
-    platform: "android",
-    name: "Pixel 8",
-  } as const;
-
-  it("floats a device with a live session, or before device state loads", () => {
-    setup();
-    floatDeviceSurface(ref, source, deviceState({ sessions: [session] }));
-    expect(miniPlayerSource()).toMatchObject({ kind: "device", deviceId: "pixel" });
-
-    setup();
-    floatDeviceSurface(ref, source, null);
-    expect(miniPlayerSource()).toMatchObject({ kind: "device", deviceId: "pixel" });
-  });
-
-  it("does not float a device whose session ended", () => {
-    setup();
-    floatDeviceSurface(ref, source, deviceState({ sessions: [] }));
-    expect(miniPlayerSource()).toBeUndefined();
+    expect(devicePanel(scopedThreadKey(otherRef))?.target?.deviceId).toBe("pixel");
   });
 });
 
@@ -255,6 +227,19 @@ describe("floatPanelSurfaceOnClose", () => {
   it.each([
     { name: "floats a browser", source: browser, autoShow: true, before: null, after: browser },
     {
+      name: "keeps a closed device panel closed",
+      source: {
+        kind: "device" as const,
+        hostId: device.hostId,
+        deviceId: device.id,
+        name: device.name,
+        platform: device.platform,
+      },
+      autoShow: true,
+      before: null,
+      after: undefined,
+    },
+    {
       name: "floats no browser with Auto-show off",
       source: browser,
       autoShow: false,
@@ -271,12 +256,27 @@ describe("floatPanelSurfaceOnClose", () => {
   ])("$name", ({ source, autoShow, before, after }) => {
     setup();
     if (before) usePreviewMiniPlayerStore.getState().open(ref, before);
-    floatPanelSurfaceOnClose(ref, source, {
-      autoShowFloatingPreview: autoShow,
-      previewState,
-      deviceState: deviceState({ sessions: [session] }),
-    });
+    floatPanelSurfaceOnClose(ref, source, { autoShowFloatingPreview: autoShow, previewState });
     expect(miniPlayerSource()).toEqual(after);
+  });
+});
+
+describe("dockFloatingPreviewInPanel", () => {
+  it("ends the float when the reopened panel shows that browser, and keeps other floats", () => {
+    setup();
+    useRightPanelStore.getState().openBrowser(ref, "tab_panel");
+    useRightPanelStore.getState().close(ref);
+    usePreviewMiniPlayerStore.getState().open(ref, browserMiniPlayerSource("tab_panel"));
+    dockFloatingPreviewInPanel(ref);
+    expect(miniPlayerSource()).toEqual(browserMiniPlayerSource("tab_panel"));
+
+    useRightPanelStore.getState().toggleVisibility(ref);
+    dockFloatingPreviewInPanel(ref);
+    expect(miniPlayerSource()).toBeUndefined();
+
+    usePreviewMiniPlayerStore.getState().open(ref, browserMiniPlayerSource("tab_other"));
+    dockFloatingPreviewInPanel(ref);
+    expect(miniPlayerSource()).toEqual(browserMiniPlayerSource("tab_other"));
   });
 });
 

@@ -1,5 +1,6 @@
 import { EnvironmentId } from "@t3tools/contracts";
-import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { artaiPairingError, artaiRegistrationError } from "@t3tools/shared/artaiRelay";
 import { useEffect } from "react";
 import { AppState } from "react-native";
 import { removeArtaiRoutes } from "../../connection/catalog";
@@ -14,6 +15,7 @@ const listeners = new Set<() => void>();
 const ready = new Set<string>();
 let routeGeneration = -1;
 const pairing = new Map<string, Promise<void>>();
+const removing = new Map<string, Promise<void>>();
 let syncing: Promise<void> | undefined;
 export const getDevices = () => devices;
 export const subscribeDevices = (listener: () => void) => {
@@ -29,18 +31,36 @@ function publish(next: readonly AccountDevice[]) {
 }
 
 export function connectDevice(id: string) {
+  if (removing.has(id)) return Promise.reject(new Error("设备正在移除。"));
   const previous = pairing.get(id);
   if (previous) return previous;
   const task = withAccountRoutes(async (auth, active) => {
     const expected = await native!.environmentId(auth, id);
+    const previousPort = expected ? await native!.routePort(auth, id) : undefined;
     if (!active()) return;
-    const pairingUrl = await native!.pair(auth, id);
+    const pairingUrl = await native!.pair(auth, id).catch((cause: unknown) => {
+      const detail = artaiPairingError(cause);
+      if (active())
+        publish(
+          devices.map((device) => (device.id === id ? { ...device, relayIssue: detail } : device)),
+        );
+      throw new Error(detail);
+    });
     if (!active()) return;
     const result = await runAtomCommand(appAtomRegistry, connectAccountRelay, {
       pairingUrl,
+      deviceId: id,
+      ...(previousPort ? { previousPort } : {}),
       ...(expected ? { expectedEnvironmentId: EnvironmentId.make(expected) } : {}),
     });
-    if (result._tag !== "Success") throw new Error("设备连接失败");
+    if (result._tag !== "Success") {
+      const detail = artaiRegistrationError(squashAtomCommandFailure(result));
+      if (active())
+        publish(
+          devices.map((device) => (device.id === id ? { ...device, relayIssue: detail } : device)),
+        );
+      throw new Error(detail);
+    }
     if (!active()) return;
     await native!.bindEnvironment(auth, id, result.value);
     const state = await native!.routingState(auth);
@@ -48,17 +68,37 @@ export function connectDevice(id: string) {
     if (state.generation !== routeGeneration) ready.clear();
     routeGeneration = state.generation;
     ready.add(id);
+    const device = devices.find((item) => item.id === id);
+    if (device?.relayIssue) {
+      const { relayIssue: _issue, ...recovered } = device;
+      publish(devices.map((item) => (item.id === id ? recovered : item)));
+    }
   }).finally(() => pairing.delete(id));
   pairing.set(id, task);
   return task;
 }
 
+export function withDeviceRemoval(id: string, remove: () => Promise<void>) {
+  const existing = removing.get(id);
+  if (existing) return existing;
+  const task = (async () => {
+    await pairing.get(id)?.catch(() => {});
+    await remove();
+    publish(devices.filter((device) => device.id !== id));
+  })().finally(() => removing.delete(id));
+  removing.set(id, task);
+  return task;
+}
+
 export async function forgetLocalRoute(auth: string, id: string) {
   const port = await native!.routePort(auth, id);
-  if (port) {
-    const result = await runAtomCommand(appAtomRegistry, removeArtaiRoutes, [port]);
-    if (result._tag !== "Success") throw new Error("未能清除设备连接");
-  }
+  const bound = await native!.environmentId(auth, id);
+  const result = await runAtomCommand(appAtomRegistry, removeArtaiRoutes, {
+    deviceId: id,
+    port,
+    ...(bound ? { environmentId: EnvironmentId.make(bound) } : {}),
+  });
+  if (result._tag !== "Success") throw new Error("未能清除设备连接");
   await native!.forgetRoute(auth, id);
   ready.delete(id);
 }
@@ -81,7 +121,13 @@ export function refreshDevices() {
       clearTimeout(timeout);
     }
     if (!active()) return;
-    publish(next);
+    publish(
+      next.map((device) => {
+        const issue =
+          device.online && devices.find((previous) => previous.id === device.id)?.relayIssue;
+        return issue ? { ...device, relayIssue: issue } : device;
+      }),
+    );
     const state = await native!.routingState(auth);
     if (state.generation !== routeGeneration) {
       ready.clear();
@@ -89,7 +135,9 @@ export function refreshDevices() {
     }
     for (const id of state.ids) {
       if (!active()) return;
-      if (!next.some((device) => device.id === id)) await forgetLocalRoute(auth, id);
+      if (!next.some((device) => device.id === id)) {
+        await withDeviceRemoval(id, () => forgetLocalRoute(auth, id));
+      }
     }
     for (const id of ready) {
       if (!next.some((device) => device.id === id && device.online)) ready.delete(id);
@@ -112,6 +160,7 @@ export function refreshDevices() {
 }
 
 export function useArtaiDiscovery() {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- 挂载期间订阅系统前后台事件并轮询中继目录，卸载时停止。
   useEffect(() => {
     if (!native) return;
     function check() {

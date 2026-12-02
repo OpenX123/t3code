@@ -295,10 +295,53 @@ it("受信配对按请求返回到调用者；端口留给同一账号，组件�
   });
   proc.emit("exit", 1);
   await vi.advanceTimersByTimeAsync(1000);
+  expect((await platform.platformStatus()).devices[0]).toMatchObject({ savedPort: 63872 });
   expect((await platform.platformStatus()).devices[0]?.localPort).toBeUndefined();
   const replacement = mocks.spawn.mock.results[1]!.value;
   replacement.stdout.write(JSON.stringify({ op: "listening", id, port: 63872 }) + "\n");
   await vi.waitFor(async () =>
     expect((await platform.platformStatus()).devices[0]?.localPort).toBe(63872),
   );
+});
+
+it("配对时刷新过期中继令牌并且只重试一次，保留脱敏失败阶段", async () => {
+  const id = "98653242-1263-4040-8618-643959f8588e";
+  const fetcher = vi.fn(async (url: string) =>
+    url.endsWith("/token")
+      ? tokenResponse()
+      : Response.json([{ id, name: "Office", online: true }]),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  const platform = await import("./PlatformConnect.ts");
+  platform.setupPlatformConnect(config);
+  await vi.waitFor(() => expect(mocks.spawn).toHaveBeenCalledOnce());
+  const proc = mocks.spawn.mock.results[0]!.value;
+  const requests: number[] = [];
+  proc.stdin.on("data", (chunk: Buffer) => {
+    const command = JSON.parse(chunk.toString());
+    if (command.op === "pair") requests.push(command.req);
+  });
+  const result = platform.pairDevice(id).catch((error: Error) => error);
+  await vi.waitFor(() => expect(requests).toHaveLength(1));
+  proc.stdout.write(
+    JSON.stringify({ op: "error", id, req: requests[0], code: "relay-auth" }) + "\n",
+  );
+  await vi.waitFor(() => expect(requests).toHaveLength(2));
+  proc.stdout.write(
+    JSON.stringify({ op: "error", id, req: requests[1], code: "device-offline" }) + "\n",
+  );
+  expect(await result).toBeInstanceOf(Error);
+  expect((await platform.platformStatus()).devices[0]?.relayIssue).toContain("离线");
+  const retry = platform.pairDevice(id);
+  await vi.waitFor(() => expect(requests).toHaveLength(3));
+  proc.stdout.write(
+    JSON.stringify({
+      op: "paired",
+      req: requests[2],
+      id,
+      url: "http://127.0.0.1:31003/#token=test",
+    }) + "\n",
+  );
+  await retry;
+  expect((await platform.platformStatus()).devices[0]?.relayIssue).toBeUndefined();
 });

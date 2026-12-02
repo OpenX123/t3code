@@ -88,11 +88,7 @@ describe("LinkedEnvironmentsSettings", () => {
     server.links = [vmLink];
     await using screen = await render(
       <RegistryContext.Provider value={registry}>
-        <LinkedEnvironmentsSettings
-          environmentId={hostId}
-          environmentLabel={null}
-          isSearchTarget={false}
-        />
+        <LinkedEnvironmentsSettings environmentId={hostId} environmentLabel="This machine" />
       </RegistryContext.Provider>,
     );
 
@@ -112,11 +108,7 @@ describe("LinkedEnvironmentsSettings", () => {
     using _registry = { [Symbol.dispose]: () => registry.dispose() };
     await using screen = await render(
       <RegistryContext.Provider value={registry}>
-        <LinkedEnvironmentsSettings
-          environmentId={loadingHostId}
-          environmentLabel={null}
-          isSearchTarget={false}
-        />
+        <LinkedEnvironmentsSettings environmentId={loadingHostId} environmentLabel="This machine" />
       </RegistryContext.Provider>,
     );
     await expect.element(screen.getByRole("status")).toBeVisible();

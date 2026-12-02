@@ -49,11 +49,14 @@ import { useSearchableSetting } from "./settingsSearch";
 import { ConnectDeviceApprovalSettings } from "./ConnectDeviceApprovalSettings";
 import { EnvironmentIconMenu } from "./EnvironmentIconPicker";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
-import { connectionRoutes, routeHttpBaseUrl } from "@t3tools/client-runtime/connection";
+import { connectionRouteId, findAccountRelayRoute } from "@t3tools/client-runtime/connection";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { relayBindingKey } from "~/connection/accountRelay";
 import {
   PlatformAccountSettings,
   PlatformDeviceRow,
   usePlatformAccount,
+  type PlatformDevice,
   platformEnvironmentId,
 } from "./PlatformAccountSettings";
 import { EnvironmentsMap } from "./EnvironmentsMap";
@@ -308,17 +311,57 @@ function ConnectionsSettingsContent({
     (environment) => !isDesktopLocalConnectionTarget(environment.entry.target),
   );
   const devices = platform.status?.devices ?? [];
-  const platformDeviceFor = (environment: EnvironmentPresentation) =>
-    devices.find(
-      (device) =>
-        device.localPort &&
-        connectionRoutes(environment.entry).some((route) => {
-          const url = routeHttpBaseUrl(route);
-          return url?.replace(/\/$/, "") === "http://127.0.0.1:" + device.localPort;
-        }),
+  const removeRoute = useAtomCommand(environmentCatalog.removeRoute, { reportFailure: false });
+  const listedEntries = listedEnvironments.map((environment) => environment.entry);
+  const deviceBindings = devices.map((device) => {
+    const accountId = platform.status?.accountId;
+    const key = accountId ? relayBindingKey(accountId, device.id) : undefined;
+    const bound = key ? localStorage.getItem(key) : null;
+    const port = device.savedPort ?? device.localPort;
+    const route = findAccountRelayRoute(listedEntries, {
+      deviceId: device.id,
+      port,
+      environmentId: bound ? EnvironmentId.make(bound) : undefined,
+    });
+    const environment = listedEnvironments.find(
+      (item) => item.environmentId === (bound ?? route?.target.environmentId),
     );
-  const pairedDeviceIds = new Set(listedEnvironments.map((entry) => platformDeviceFor(entry)?.id));
-  const discoveredDevices = devices.filter((device) => !pairedDeviceIds.has(device.id));
+    return { device, environment };
+  });
+  const unpairedDevices = deviceBindings.filter((binding) => !binding.environment);
+  function removeAccountDevice(device: PlatformDevice) {
+    const id = platform.status?.accountId;
+    const key = id ? relayBindingKey(id, device.id) : undefined;
+    void platform.remove(device, async (selected) => {
+      const bound = key ? localStorage.getItem(key) : null;
+      const port = selected.savedPort ?? selected.localPort;
+      const entries = appAtomRegistry.get(environmentCatalog.catalogValueAtom).entries;
+      const route = findAccountRelayRoute(entries.values(), {
+        deviceId: selected.id,
+        port,
+        environmentId: bound ? EnvironmentId.make(bound) : undefined,
+      });
+      if (route) {
+        const result = await removeRoute({
+          environmentId: route.target.environmentId,
+          routeId: connectionRouteId(route.target),
+        });
+        if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+      }
+      if (key) localStorage.removeItem(key);
+    });
+  }
+  function deviceRow(binding: (typeof deviceBindings)[number]) {
+    return (
+      <PlatformDeviceRow
+        key={binding.device.id}
+        device={binding.device}
+        platform={platform}
+        connected={binding.environment?.connection.phase === "connected"}
+        onRemove={removeAccountDevice}
+      />
+    );
+  }
   const savedUpdateStates = useAtomValue(
     environmentUpdateStatesAtom(
       environmentIdsKey(savedEnvironments.map(({ environmentId }) => environmentId)),
@@ -797,11 +840,6 @@ function ConnectionsSettingsContent({
   const [pendingT3ConnectRemoval, setPendingT3ConnectRemoval] =
     useState<EnvironmentPresentation | null>(null);
   const handleRemoveSavedBackend = async (environment: EnvironmentPresentation) => {
-    const device = platformDeviceFor(environment);
-    if (device) {
-      await platform.remove(device, () => removeSavedBackend(environment));
-      return;
-    }
     if (environment.relayManaged && hasCloudPublicConfig()) {
       setPendingT3ConnectRemoval(environment);
       return;
@@ -1858,9 +1896,17 @@ function ConnectionsSettingsContent({
 
   return (
     <SettingsPageContainer>
+      {platform.account && (
+        <SettingsSection id="my-devices" title={gt("My devices")}>
+          <PlatformAccountSettings platform={platform} />
+          {deviceBindings.map(deviceRow)}
+          {platform.status?.signedIn && devices.length === 0 && (
+            <SettingsRow title={gt("Computers signed in to this account appear here.")} />
+          )}
+        </SettingsSection>
+      )}
       {desktopBridge ? (
         <SettingsSection id="this-app" title={gt("This app")}>
-          <PlatformAccountSettings platform={platform} />
           <LocalEnvironmentSetting />
         </SettingsSection>
       ) : null}
@@ -1908,7 +1954,7 @@ function ConnectionsSettingsContent({
       >
         {environmentsView === "map" ? (
           <EnvironmentsMap
-            accountMachines={discoveredDevices.map((device) => ({
+            accountMachines={unpairedDevices.map(({ device }) => ({
               environmentId: platformEnvironmentId(device),
               label: device.name,
               machine: null,
@@ -1916,26 +1962,36 @@ function ConnectionsSettingsContent({
             }))}
             footerId={searchableSetting("linked-environments").id}
             onAddEnvironment={openAddEnvironment}
-            renderSavedEnvironment={(environment) =>
-              listedEnvironments.some(
-                (listed) => listed.environmentId === environment.environmentId,
-              ) ? (
-                <SavedBackendListRow
-                  key={environment.environmentId}
-                  environment={environment}
-                  initialRoutesOpen
-                  removingEnvironmentId={removingSavedEnvironmentId}
-                  onSetEnabled={handleSetSavedBackendEnabled}
-                  onRemove={handleRemoveSavedBackend}
-                  onAddRoute={openAddRoute}
-                />
-              ) : null
-            }
-            renderConnectMachine={(environmentId) => {
-              const device = discoveredDevices.find(
-                (item) => platformEnvironmentId(item) === environmentId,
+            renderSavedEnvironment={(environment) => {
+              if (
+                !listedEnvironments.some(
+                  (entry) => entry.environmentId === environment.environmentId,
+                )
+              )
+                return null;
+              const bindings = deviceBindings.filter(
+                (item) => item.environment?.environmentId === environment.environmentId,
               );
-              if (device) return <PlatformDeviceRow device={device} platform={platform} />;
+              return (
+                <>
+                  {bindings.map(deviceRow)}
+                  <SavedBackendListRow
+                    key={environment.environmentId}
+                    environment={environment}
+                    initialRoutesOpen
+                    removingEnvironmentId={removingSavedEnvironmentId}
+                    onSetEnabled={handleSetSavedBackendEnabled}
+                    onRemove={handleRemoveSavedBackend}
+                    onAddRoute={openAddRoute}
+                  />
+                </>
+              );
+            }}
+            renderConnectMachine={(environmentId) => {
+              const binding = unpairedDevices.find(
+                ({ device }) => platformEnvironmentId(device) === environmentId,
+              );
+              if (binding) return deviceRow(binding);
               return (
                 <CloudRemoteEnvironmentRows
                   only={environmentId}
@@ -1957,9 +2013,6 @@ function ConnectionsSettingsContent({
                 onAddRoute={openAddRoute}
               />
             ))}
-            {discoveredDevices.map((device) => (
-              <PlatformDeviceRow key={device.id} device={device} platform={platform} />
-            ))}
             <CloudRemoteEnvironmentRows
               primaryEnvironmentId={primaryEnvironmentId}
               savedEnvironments={savedEnvironments}
@@ -1979,16 +2032,20 @@ function ConnectionsSettingsContent({
           }}
         />
       ) : null}
-      {environmentsView === "list"
-        ? peerLinkHosts.map((environment, index) => (
+      {environmentsView === "list" && peerLinkHosts.length > 0 && (
+        <FoldedSettingsSection
+          id={searchableSetting("linked-environments").id}
+          title={searchableSetting("linked-environments").title}
+        >
+          {peerLinkHosts.map((environment) => (
             <LinkedEnvironmentsSettings
               key={environment.environmentId}
               environmentId={environment.environmentId}
-              environmentLabel={peerLinkHosts.length > 1 ? environment.label : null}
-              isSearchTarget={index === 0}
+              environmentLabel={environment.label}
             />
-          ))
-        : null}
+          ))}
+        </FoldedSettingsSection>
+      )}
       <LoadBalancingSettings environments={loadBalancingEnvironments} />
       <PullRequestRoutingSettings environments={loadBalancingEnvironments} />
     </SettingsPageContainer>

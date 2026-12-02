@@ -1,3 +1,7 @@
+import {
+  orthogonalMermaidRelations,
+  withOrthogonalFlowchart,
+} from "@t3tools/shared/mermaidRouting";
 import * as Hash from "effect/Hash";
 import { File, Paths } from "expo-file-system";
 import * as Haptics from "expo-haptics";
@@ -67,7 +71,13 @@ async function renderDiagram(source: string): Promise<Diagram> {
   if (type) {
     let load = typeLoads.get(type);
     if (!load) {
-      load = pele.load(type).then(
+      const prepare =
+        type === "flowchart"
+          ? import("pele/diagrams/flowchart").then(({ default: flowchart }) => {
+              pele.register(withOrthogonalFlowchart(flowchart));
+            })
+          : pele.load(type);
+      load = prepare.then(
         () => true,
         () => false,
       );
@@ -86,7 +96,7 @@ async function renderDiagram(source: string): Promise<Diagram> {
       // Keep the author's direction; a wide diagram scales down to fit instead of turning vertical.
       autoDirection: false,
     });
-    return { status: "ready", svg, width, height };
+    return { status: "ready", svg: orthogonalMermaidRelations(svg), width, height };
   } catch (error) {
     return {
       status: "error",
