@@ -179,7 +179,7 @@ export function makeCloudCliOAuthConfig({
 }: {
   readonly clerkPublishableKeyFallback?: string;
   readonly clerkCliOAuthClientIdFallback?: string;
-} = {}) {
+} = {}): Config.Config<CloudCliOAuthConfig> {
   if (process.env.T3CODE_IDENTITY_PROVIDER === "platform") {
     const endpoint = "https://sso.artai.top/realms/t3/protocol/openid-connect";
     return Config.succeed<CloudCliOAuthConfig>({

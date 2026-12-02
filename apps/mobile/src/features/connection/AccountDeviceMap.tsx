@@ -21,13 +21,15 @@ export function AccountDeviceMap(props: {
   const { width, height } = useWindowDimensions();
   const map = mode === "map";
   const wide = map && width > height && width >= 640;
+  const online = gt`Online`;
+  const offline = gt`Offline`;
   return (
-    <ListSection title={gt("My devices")}>
+    <ListSection title={gt`My devices`}>
       <View className="p-3">
         <SegmentedControl
           options={[
-            { value: "map", label: gt("Map") },
-            { value: "list", label: gt("List") },
+            { value: "map", label: gt`Map` },
+            { value: "list", label: gt`List` },
           ]}
           selected={mode}
           onSelect={setMode}
@@ -39,7 +41,7 @@ export function AccountDeviceMap(props: {
           <View
             className={wide ? "w-36 rounded-xl bg-subtle" : "w-40 self-start rounded-xl bg-subtle"}
           >
-            <ListRowLayout icon="iphone" label={gt("This device")} />
+            <ListRowLayout icon="iphone" label={gt`This device`} />
           </View>
         ) : null}
         <View className={wide ? "min-w-0 flex-1" : map ? "ml-5" : ""}>
@@ -59,11 +61,7 @@ export function AccountDeviceMap(props: {
               <View className="my-1 min-w-0 flex-1 flex-row items-center rounded-xl bg-subtle">
                 <RowPressable
                   accessibilityRole="button"
-                  accessibilityLabel={gt("{name} · {status} · {id}", {
-                    name: device.name,
-                    status: device.online ? gt("Online") : gt("Offline"),
-                    id: device.id.slice(-8),
-                  })}
+                  accessibilityLabel={gt`${{ name: device.name }} · ${{ status: device.online ? online : offline }} · ${{ id: device.id.slice(-8) }}`}
                   accessibilityState={{ disabled: props.busy || !device.online }}
                   disabled={props.busy || !device.online}
                   className="min-w-0 flex-1"
@@ -72,7 +70,7 @@ export function AccountDeviceMap(props: {
                   <ListRowLayout
                     icon="desktopcomputer"
                     label={device.name}
-                    description={device.online ? gt("Online") : gt("Offline")}
+                    description={device.online ? online : offline}
                     meta={
                       device.relayIssue && (
                         <View>
@@ -80,7 +78,7 @@ export function AccountDeviceMap(props: {
                             {device.relayIssue}
                           </AppText>
                           {device.online && (
-                            <AppText textRole="footnote">{gt("Retry connection")}</AppText>
+                            <AppText textRole="footnote">{gt`Retry connection`}</AppText>
                           )}
                         </View>
                       )
@@ -90,10 +88,7 @@ export function AccountDeviceMap(props: {
                 </RowPressable>
                 <IconButton
                   icon="trash"
-                  accessibilityLabel={gt("Remove {name} ({id})", {
-                    name: device.name,
-                    id: device.id.slice(-8),
-                  })}
+                  accessibilityLabel={gt`Remove ${{ name: device.name }} (${{ id: device.id.slice(-8) }})`}
                   disabled={props.busy}
                   onPress={() => props.onRemove(device)}
                 />
@@ -102,7 +97,7 @@ export function AccountDeviceMap(props: {
           ))}
           {!props.devices.length ? (
             <AppText textRole="footnote" className="py-3 text-foreground-muted">
-              {gt("Computers signed in to this account appear here.")}
+              {gt`Computers signed in to this account appear here.`}
             </AppText>
           ) : null}
         </View>

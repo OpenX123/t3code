@@ -90,16 +90,16 @@ export function ProjectFaviconPickerDialog(props: {
     <CommandDialog open={props.open} onOpenChange={props.onOpenChange}>
       {props.open ? (
         <CommandDialogPopup
-          aria-label={gt("Choose project icon")}
+          aria-label={gt`Choose project icon`}
           className="overflow-hidden"
           onBackdropPointerDown={() => props.onOpenChange(false)}
         >
           <CommandPaletteContent
-            aria-label={gt("Choose project icon")}
+            aria-label={gt`Choose project icon`}
             autoHighlight="always"
-            escapeLabel={gt("Close")}
-            footerActionLabel={gt("Select icon")}
-            inputProps={{ placeholder: gt("Search image files…") }}
+            escapeLabel={gt`Close`}
+            footerActionLabel={gt`Select icon`}
+            inputProps={{ placeholder: gt`Search image files…` }}
             mode="none"
             items={items.map((item) => item.value)}
             onItemHighlighted={(value) => {

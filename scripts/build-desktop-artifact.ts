@@ -2818,13 +2818,17 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   wslRuntimeBundled = false,
   arch?: typeof BuildArch.Type,
 ) {
+  const { electronDist, installerCompression } = yield* Config.all({
+    electronDist: Config.String("T3CODE_ELECTRON_DIST").pipe(Config.withDefault("")),
+    installerCompression: Config.String("ARTAI_INSTALLER_COMPRESSION").pipe(Config.withDefault("")),
+  });
   const buildConfig: Record<string, unknown> = {
     afterPack: (yield* Path.Path).join(yield* RepoRoot, "scripts/prepare-server-compile-cache.cjs"),
     appId: DESKTOP_APP_ID,
     productName: resolveDesktopProductName(version),
-    ...(process.env.T3CODE_ELECTRON_DIST ? { electronDist: process.env.T3CODE_ELECTRON_DIST } : {}),
+    ...(electronDist ? { electronDist } : {}),
     artifactName: "T3-Code-${version}-${arch}.${ext}",
-    ...(process.env.ARTAI_INSTALLER_COMPRESSION === "maximum" ? { compression: "maximum" } : {}),
+    ...(installerCompression === "maximum" ? { compression: installerCompression } : {}),
     electronLanguages: [...DESKTOP_ELECTRON_LANGUAGES],
     // runAsNode stays on: the app starts its server, helpers and the `t3` shim by running this
     // binary as Node, and that mode still accepts inspector flags.

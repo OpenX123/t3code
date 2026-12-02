@@ -97,10 +97,7 @@ export function usePlatformAccount(account: Account | undefined) {
   ) {
     if (!account) return;
     const confirmed = await requestConfirmDialog(
-      gt(
-        "Remove {name} ({id}) from your account? It will need to sign in again. Its projects and conversations stay on the host.",
-        { name: device.name, id: device.id },
-      ),
+      gt`Remove ${{ name: device.name }} (${{ id: device.id }}) from your account? It will need to sign in again. Its projects and conversations stay on the host.`,
       { variant: "destructive" },
     );
     if (confirmed !== true) return;
@@ -128,13 +125,13 @@ export function PlatformAccountSettings({ platform }: { platform: PlatformState 
   if (!account) return null;
   return (
     <SettingsRow
-      title={gt("Artai account")}
+      title={gt`Artai account`}
       description={
         error ? (
           <span role="status">
             {error === "status"
-              ? gt("Device status is temporarily unavailable.")
-              : gt("Could not finish the action. Try again.")}
+              ? gt`Device status is temporarily unavailable.`
+              : gt`Could not finish the action. Try again.`}
           </span>
         ) : undefined
       }
@@ -145,7 +142,7 @@ export function PlatformAccountSettings({ platform }: { platform: PlatformState 
           disabled={busy || !status}
           onClick={() => void act(status?.signedIn ? account.logout : account.login)}
         >
-          {!status ? gt("Checking account…") : status.signedIn ? gt("Sign out") : gt("Sign in")}
+          {!status ? gt`Checking account…` : status.signedIn ? gt`Sign out` : gt`Sign in`}
         </Button>
       }
     />
@@ -181,7 +178,7 @@ export function PlatformDeviceRow({
           )}
         </>
       }
-      status={device.online ? (connected ? gt("Online · connected") : gt("Online")) : gt("Offline")}
+      status={device.online ? (connected ? gt`Online · connected` : gt`Online`) : gt`Offline`}
       control={
         <div className="flex items-center gap-2">
           {device.online && (!connected || relayIssue) && (
@@ -204,17 +201,17 @@ export function PlatformDeviceRow({
                 })
               }
             >
-              {relayIssue ? gt("Retry") : gt("Connect")}
+              {relayIssue ? gt`Retry` : gt`Connect`}
             </Button>
           )}
           <Button
             size="sm"
             variant="ghost-destructive"
             disabled={platform.busy}
-            aria-label={gt("Remove {name} ({id})", { name: device.name, id: device.id.slice(-8) })}
+            aria-label={gt`Remove ${{ name: device.name }} (${{ id: device.id.slice(-8) }})`}
             onClick={() => onRemove(device)}
           >
-            {gt("Remove")}
+            {gt`Remove`}
           </Button>
         </div>
       }

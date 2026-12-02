@@ -1,4 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
+import { BearerConnectionTarget, PrimaryConnectionTarget } from "@t3tools/client-runtime/connection";
 import type {
   DeleteProjectInput,
   UpdateProjectInput,
@@ -23,6 +24,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import * as Cause from "effect/Cause";
+import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -150,7 +152,27 @@ const instanceId = ProviderInstanceId.make("codex");
 const environments = [primaryId, remoteId].map((environmentId) => ({
   environmentId,
   label: environmentId,
-  connection: { phase: "connected" },
+  displayUrl: null,
+  relayManaged: false,
+  entry: {
+    target:
+      environmentId === primaryId
+        ? new PrimaryConnectionTarget({
+            environmentId,
+            label: environmentId,
+            httpBaseUrl: "http://localhost:3773",
+            wsBaseUrl: "ws://localhost:3773/ws",
+          })
+        : new BearerConnectionTarget({
+            environmentId,
+            label: environmentId,
+            connectionId: "remote-test",
+          }),
+    profile: Option.none(),
+    enabled: true,
+  },
+  connection: { phase: "connected", error: null, traceId: null },
+  refusedRouteIds: [],
   serverConfig: {
     keybindings: DEFAULT_RESOLVED_KEYBINDINGS,
     settings: DEFAULT_SERVER_SETTINGS,

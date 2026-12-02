@@ -39,19 +39,16 @@ function AccountDevices() {
       await action();
       await refreshDevices();
     } catch {
-      setError(gt("Could not finish the action. Try again."));
+      setError(gt`Could not finish the action. Try again.`);
     }
     setBusy(false);
   }
   function confirmRemoval(device: AccountDevice) {
     Dialog.confirm({
-      title: gt("Remove device from account?"),
-      message: gt(
-        "{name} ({id}) will need to sign in again. Its projects and conversations stay on the host.",
-        { name: device.name, id: device.id },
-      ),
-      cancelText: gt("Cancel"),
-      confirmText: gt("Remove"),
+      title: gt`Remove device from account?`,
+      message: gt`${{ name: device.name }} (${{ id: device.id }}) will need to sign in again. Its projects and conversations stay on the host.`,
+      cancelText: gt`Cancel`,
+      confirmText: gt`Remove`,
       destructive: true,
       onConfirm: () =>
         void run(() =>
@@ -65,12 +62,10 @@ function AccountDevices() {
   }
   return (
     <View className="mb-5 gap-4">
-      <ListSection title={gt("Artai account")}>
+      <ListSection title={gt`Artai account`}>
         <ListRow
           icon="person.crop.circle"
-          label={
-            signed === null ? gt("Checking account…") : signed ? gt("Sign out") : gt("Sign in")
-          }
+          label={signed === null ? gt`Checking account…` : signed ? gt`Sign out` : gt`Sign in`}
           disabled={busy || signed === null}
           onPress={() => void run(signed ? logout : login)}
         />

@@ -8,7 +8,7 @@ export function SettingsAccountDevicesScreen() {
   const gt = useGT();
   const insets = useSafeAreaInsets();
   return (
-    <SettingsScreen title={gt("Device connections")}>
+    <SettingsScreen title={gt`Device connections`}>
       <ScreenScrollView
         className="flex-1"
         contentContainerClassName="px-5 pt-4"

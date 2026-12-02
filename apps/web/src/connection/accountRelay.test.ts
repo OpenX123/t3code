@@ -8,6 +8,21 @@ vi.mock("./onboarding", () => ({ connectAccountRelay: "register" }));
 
 afterEach(() => vi.unstubAllGlobals());
 
+it("配对失败时返回对应的脱敏错误", async () => {
+  const account = {
+    pair: vi.fn().mockRejectedValue(new Error("artai:device-offline internal relay detail")),
+    status: vi.fn(),
+    login: vi.fn(),
+    connect: vi.fn(),
+    logout: vi.fn(),
+    remove: vi.fn(),
+  };
+  await expect(connectAccountDevice(account, "me", "offline")).rejects.toThrow(
+    /^目标电脑已离线，等待它重新上线。$/u,
+  );
+  expect(account.status).not.toHaveBeenCalled();
+});
+
 it("撤销设备等待在途配对，阻止新的配对并清除最后写入的绑定", async () => {
   const stored = new Map<string, string>();
   vi.stubGlobal("localStorage", {
