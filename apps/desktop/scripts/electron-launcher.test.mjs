@@ -129,6 +129,7 @@ async function runDevElectronStartup({
   await NodeVM.runInNewContext(
     `(async () => { ${source.replace(/^import\s[\s\S]*?;\n/gm, "")} })()`,
     {
+      buildPlatformConnect: () => undefined,
       NodeChildProcess: {
         execFileSync: () => undefined,
         spawnSync: spawnSync ?? (() => undefined),

@@ -1037,7 +1037,12 @@ describe("sidebar thread card layout", () => {
   const RUNNING_TERMINALS = ["term-1"];
   // Heights per thread state, in the order above, including the li's py-0.5.
   it.each([
-    { name: "default", layout: {}, heights: [82, 82, 82, 82, 82] },
+    {
+      name: "single environment, default layout",
+      layout: {},
+      heights: [64, 64, 82, 64, 64],
+      singleEnvironment: true,
+    },
     // Heights are measured back at the 16px default, so the card must scale with its contents.
     {
       name: "default, 20px interface font",
@@ -1218,7 +1223,7 @@ describe("sidebar thread card layout", () => {
       name: "two environments, default layout",
       layout: {},
       heights: [82, 82, 82, 82, 82],
-      environments: 2,
+      remoteThread: true,
     },
     {
       name: "two environments, wide environment on the bottom line",
@@ -1228,7 +1233,7 @@ describe("sidebar thread card layout", () => {
         bottom: ["environment:wide", "branch", "spacer", "pullRequest", "issues", "agents"],
       },
       heights: [82, 82, 82, 82, 82],
-      environments: 2,
+      remoteThread: true,
     },
     {
       name: "two environments, wide environment crowding the title's line",
@@ -1238,11 +1243,12 @@ describe("sidebar thread card layout", () => {
         bottom: ["branch", "spacer", "pullRequest", "agents"],
       },
       heights: [40, 58, 58, 58, 58],
-      environments: 2,
+      remoteThread: true,
     },
   ])("$name: every card fits the height it reserves", async (row) => {
     const { layout, heights } = row;
-    const environments = "environments" in row ? row.environments : 1;
+    const showEnvironmentLabels = !("singleEnvironment" in row);
+    const remoteThread = "remoteThread" in row;
     const scale = ("fontSize" in row ? row.fontSize : 16) / 16;
     await using _viewport = await useDesktopViewport();
     using stack = new DisposableStack();
@@ -1266,12 +1272,12 @@ describe("sidebar thread card layout", () => {
     const longProject = {
       ...project("long"),
       title: longName,
-      ...(environments === 2 && { environmentId: remoteId }),
+      ...(remoteThread && { environmentId: remoteId }),
     };
     const environmentId = shortProject.environmentId;
     vi.mocked(useEnvironmentIdentities).mockReturnValue([
       { environmentId, label: "This Mac" },
-      ...(environments === 2 ? [{ environmentId: remoteId, label: remoteLabel }] : []),
+      ...(showEnvironmentLabels ? [{ environmentId: remoteId, label: remoteLabel }] : []),
     ]);
     stack.defer(() => vi.mocked(useEnvironmentIdentities).mockRestore());
     const thread = (state: (typeof states)[number]) =>
@@ -1405,16 +1411,18 @@ describe("sidebar thread card layout", () => {
           timeLine === "top" ? 0 : timeLine === "bottom" ? lines.length - 1 : 1,
         );
       }
-      // The environment shows wherever the layout places it, as on main, even with one machine.
+      // The layout places the environment badge only when there is more than one saved machine.
       const resolved = resolveSidebarRowLayout(layout);
       const placesEnvironment = (["top", "middle", "bottom"] as const).some((line) =>
         resolved[line].some((token) => token.id === "environment"),
       );
-      const environmentLabel = state === "long" && environments === 2 ? remoteLabel : "This Mac";
+      const environmentLabel = state === "long" && remoteThread ? remoteLabel : "This Mac";
       const showsEnvironment =
         card.querySelector(`[aria-label="${environmentLabel}"]`) !== null ||
         card.textContent?.includes(environmentLabel) === true;
-      expect(showsEnvironment, `${state}: environment shown`).toBe(placesEnvironment);
+      expect(showsEnvironment, `${state}: environment shown`).toBe(
+        showEnvironmentLabels && placesEnvironment,
+      );
       const title = screen.getByText(thread(state).title, { exact: true }).first().element();
       expect(title.getBoundingClientRect().width, state).toBeGreaterThan(0);
       // Hover swaps the status label for the row's controls.
