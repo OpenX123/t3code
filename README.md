@@ -34,6 +34,7 @@ sudo xattr -dr com.apple.quarantine '/Applications/T3Code(Dev).app'
 - [v0.1.6](https://github.com/OpenX123/t3code/releases/tag/artai-v0.1.6)
 - [v0.1.7](https://github.com/OpenX123/t3code/releases/tag/artai-v0.1.7)
 - [v0.1.8](https://github.com/OpenX123/t3code/releases/tag/artai-v0.1.8)
+- [v0.2.0](https://github.com/OpenX123/t3code/releases/tag/artai-v0.2.0)
 
 ## 开始使用
 
