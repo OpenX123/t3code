@@ -753,6 +753,7 @@ const WindowsPackagedPayloadValidationReason = Schema.Literals([
   "wsl-runtime-missing",
   "wsl-runtime-invalid",
   "file-limit-exceeded",
+  "compile-cache-file-limit-exceeded",
 ]);
 
 export class WindowsPackagedPayloadValidationError extends Schema.TaggedError<WindowsPackagedPayloadValidationError>()(
@@ -768,7 +769,10 @@ export class WindowsPackagedPayloadValidationError extends Schema.TaggedError<Wi
 ) {
   override get message(): string {
     if (this.reason === "file-limit-exceeded") {
-      return `Windows packaged payload contains ${String(this.fileCount)} files; expected at most ${String(this.fileLimit)}.`;
+      return `Windows packaged payload contains ${String(this.fileCount)} files outside the server compile cache; expected at most ${String(this.fileLimit)}.`;
+    }
+    if (this.reason === "compile-cache-file-limit-exceeded") {
+      return `Windows packaged server compile cache contains ${String(this.fileCount)} files; expected at most ${String(this.fileLimit)}.`;
     }
     if (this.reason === "unpacked-native-missing") {
       return `Windows server sidecar is missing ${String(this.missingFiles?.length ?? 0)} unpacked native files.`;
@@ -1064,8 +1068,9 @@ export function resolveWindowsServerAsarIgnoreGlobs(arch: typeof BuildArch.Type)
   ];
 }
 
-// 当前 x64 安装包包含 109 个独立文件，其中包括设备互联客户端。
-export const WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT = 110;
+export const WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT = 80;
+// Native Windows builds generate one bytecode cache file per loaded server chunk.
+const WINDOWS_PACKAGED_COMPILE_CACHE_FILE_LIMIT = 80;
 export const WINDOWS_SERVER_RESOURCE_SOURCE_DIR = "apps/desktop/prod-resources/windows-server";
 export const WINDOWS_SERVER_EXTRA_RESOURCES = [
   {
@@ -3611,12 +3616,25 @@ export const validateWindowsPackagedPayload = Effect.fn(
   }
 
   const fileCount = yield* countPayloadFiles(packagedAppDir);
-  if (fileCount > fileLimit) {
+  const compileCacheDir = path.join(resourcesDir, "server-compile-cache");
+  const compileCacheStat = yield* fs.stat(compileCacheDir).pipe(Effect.orElseSucceed(() => null));
+  const compileCacheFileCount =
+    compileCacheStat?.type === "Directory" ? yield* countPayloadFiles(compileCacheDir) : 0;
+  const payloadFileCount = fileCount - compileCacheFileCount;
+  if (payloadFileCount > fileLimit) {
     return yield* new WindowsPackagedPayloadValidationError({
       reason: "file-limit-exceeded",
       packagedAppDir,
-      fileCount,
+      fileCount: payloadFileCount,
       fileLimit,
+    });
+  }
+  if (compileCacheFileCount > WINDOWS_PACKAGED_COMPILE_CACHE_FILE_LIMIT) {
+    return yield* new WindowsPackagedPayloadValidationError({
+      reason: "compile-cache-file-limit-exceeded",
+      packagedAppDir,
+      fileCount: compileCacheFileCount,
+      fileLimit: WINDOWS_PACKAGED_COMPILE_CACHE_FILE_LIMIT,
     });
   }
 
@@ -3628,7 +3646,7 @@ export const validateWindowsPackagedPayload = Effect.fn(
   });
 
   yield* Effect.log(
-    `[desktop-artifact] Validated Windows payload (${String(fileCount)} files, ${String(unpackedFiles.length)} sidecar natives).`,
+    `[desktop-artifact] Validated Windows payload (${String(payloadFileCount)} payload files, ${String(compileCacheFileCount)} compile cache files, ${String(unpackedFiles.length)} sidecar natives).`,
   );
   return { packagedAppDir, fileCount, unpackedFiles } as const;
 });
