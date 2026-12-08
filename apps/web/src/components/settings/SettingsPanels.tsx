@@ -230,10 +230,12 @@ function AboutVersionSection() {
 
     const action = updateState ? resolveDesktopUpdateButtonAction(updateState) : "none";
 
-    if (action === "download" || action === "install") {
+    if (updateState && (action === "download" || action === "install")) {
       if (isUpdateActionPending) return;
       setIsUpdateActionPending(true);
-      void applyLocalUpdate(bridge, action).finally(() => setIsUpdateActionPending(false));
+      void applyLocalUpdate(bridge, action, updateState).finally(() =>
+        setIsUpdateActionPending(false),
+      );
       return;
     }
 

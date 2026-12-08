@@ -8528,6 +8528,12 @@
   "da7dbb06eb0521bc": "Actualizado",
   "1d45e88138b4a837": "Actualización lista para descargar",
   "f44a122983fb1952": "Actualización lista para instalar",
+  "3ac5c5f3a546423a": [
+    "¿Instalar la actualización ",
+    ["version"],
+    " y reiniciar T3 Code?\n\nLas tareas en curso se interrumpirán. Asegúrate de que puedes continuar."
+  ],
+  "3675d866837f3ca0": "¿Instalar la actualización y reiniciar T3 Code?\n\nLas tareas en curso se interrumpirán. Asegúrate de que puedes continuar.",
   "592fa6b64e637926": "Las actualizaciones automáticas no están disponibles en esta compilación.",
   "21f3082feec7a4a3": "Actualizaciones no disponibles",
   "785d723afe13e35d": "Buscar actualizaciones",
@@ -20627,6 +20633,8 @@
   "6809d46f90948c8f": "Comprobando versiones…",
   "9009d3dd5fa62bb6": ["No se pudo cambiar a ", ["label"]],
   "d37284be709c98cf": "No se pudo instalar la actualización",
+  "2fcaef7c15ea7ab2": "No se pudo confirmar la actualización",
+  "a03f1edc7c67a30c": "Falló la confirmación de la actualización.",
   "c92ee2b4eb62994b": ["Esta app no descargó nada, ni ", ["version"], " ni una más reciente."],
   "f33eefd0ed491c5f": [
     "Esta app descargó ",

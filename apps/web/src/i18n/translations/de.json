@@ -8583,6 +8583,12 @@
   "da7dbb06eb0521bc": "Auf dem neuesten Stand",
   "1d45e88138b4a837": "Update bereit zum Herunterladen",
   "f44a122983fb1952": "Update bereit zum Installieren",
+  "3ac5c5f3a546423a": [
+    "Update ",
+    ["version"],
+    " installieren und T3 Code neu starten?\n\nLaufende Aufgaben werden unterbrochen. Vergewissere dich, dass du bereit bist, bevor du fortfährst."
+  ],
+  "3675d866837f3ca0": "Update installieren und T3 Code neu starten?\n\nLaufende Aufgaben werden unterbrochen. Vergewissere dich, dass du bereit bist, bevor du fortfährst.",
   "592fa6b64e637926": "Automatische Updates sind in diesem Build nicht verfügbar.",
   "21f3082feec7a4a3": "Updates nicht verfügbar",
   "785d723afe13e35d": "Nach Updates suchen",
@@ -20710,6 +20716,8 @@
   "6809d46f90948c8f": "Versionen werden geprüft…",
   "9009d3dd5fa62bb6": ["Wechsel zu ", ["label"], " nicht möglich"],
   "d37284be709c98cf": "Update konnte nicht installiert werden",
+  "2fcaef7c15ea7ab2": "Update konnte nicht bestätigt werden",
+  "a03f1edc7c67a30c": "Die Bestätigung des Updates ist fehlgeschlagen.",
   "c92ee2b4eb62994b": ["Diese App hat nichts heruntergeladen, weder ", ["version"], " noch neuer."],
   "f33eefd0ed491c5f": [
     "Diese App hat ",

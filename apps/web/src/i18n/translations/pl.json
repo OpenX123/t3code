@@ -9431,6 +9431,12 @@
   "da7dbb06eb0521bc": "Aktualne",
   "1d45e88138b4a837": "Aktualizacja gotowa do pobrania",
   "f44a122983fb1952": "Aktualizacja gotowa do instalacji",
+  "3ac5c5f3a546423a": [
+    "Zainstalować aktualizację ",
+    ["version"],
+    " i uruchomić ponownie T3 Code?\n\nTrwające zadania zostaną przerwane. Przed kontynuowaniem upewnij się, że chcesz to zrobić."
+  ],
+  "3675d866837f3ca0": "Zainstalować aktualizację i uruchomić ponownie T3 Code?\n\nTrwające zadania zostaną przerwane. Przed kontynuowaniem upewnij się, że chcesz to zrobić.",
   "592fa6b64e637926": "Automatyczne aktualizacje nie są dostępne w tej wersji.",
   "21f3082feec7a4a3": "Aktualizacje niedostępne",
   "785d723afe13e35d": "Sprawdź aktualizacje",
@@ -22132,6 +22138,8 @@
   "6809d46f90948c8f": "Sprawdzanie wydań…",
   "9009d3dd5fa62bb6": ["Nie udało się przełączyć na ", ["label"]],
   "d37284be709c98cf": "Nie udało się zainstalować aktualizacji",
+  "2fcaef7c15ea7ab2": "Nie udało się potwierdzić aktualizacji",
+  "a03f1edc7c67a30c": "Potwierdzenie aktualizacji nie powiodło się.",
   "c92ee2b4eb62994b": ["Ta aplikacja nic nie pobrała, ani ", ["version"], ", ani nowszego."],
   "f33eefd0ed491c5f": [
     "Ta aplikacja pobrała ",

@@ -10,6 +10,7 @@ import { isElectron } from "../../env";
 import { m } from "../../i18n/messages";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { cn } from "../../lib/utils";
+import { ensureLocalApi } from "../../localApi";
 import { useDesktopUpdateState } from "../../state/desktopUpdate";
 import { usePrimaryManagedPolicy } from "../../state/managedPolicy";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -20,6 +21,7 @@ import {
   getDesktopUpdateButtonTooltip,
   getDesktopUpdateDownloadedVersion,
   getDesktopUpdateIdleTooltip,
+  getDesktopUpdateInstallConfirmationMessage,
   installDesktopUpdate,
   isDesktopUpdateButtonDisabled,
   resolveDesktopUpdateButtonAction,
@@ -195,10 +197,31 @@ export async function installLocalUpdate(
   }
 }
 
-export async function applyLocalUpdate(bridge: DesktopBridge, action: "download" | "install") {
+export async function applyLocalUpdate(
+  bridge: DesktopBridge,
+  action: "download" | "install",
+  state: DesktopUpdateState,
+) {
+  try {
+    const confirmed = await ensureLocalApi().dialogs.confirm(
+      getDesktopUpdateInstallConfirmationMessage(state),
+      { initialFocus: "confirm" },
+    );
+    if (!confirmed) return false;
+  } catch (error) {
+    toastUpdateError(
+      m(msg("Could not confirm update")),
+      thrownErrorMessage(error, m) ?? m(msg("Update confirmation failed.")),
+    );
+    return false;
+  }
   if (action === "download" && !(await downloadLocalUpdate(bridge, { notifyDownloaded: false })))
     return false;
-  return installLocalUpdate(bridge);
+  return installLocalUpdate(
+    bridge,
+    toastUpdateError,
+    getDesktopUpdateDownloadedVersion(state) ?? undefined,
+  );
 }
 
 export function SidebarUpdatePill() {
@@ -326,7 +349,7 @@ function SidebarUpdateControl() {
     setIsActionPending(true);
 
     if (action === "download" || action === "install") {
-      void applyLocalUpdate(bridge, action).finally(() => setIsActionPending(false));
+      void applyLocalUpdate(bridge, action, state).finally(() => setIsActionPending(false));
       return;
     }
 

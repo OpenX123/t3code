@@ -8575,6 +8575,12 @@
   "da7dbb06eb0521bc": "À jour",
   "1d45e88138b4a837": "Mise à jour prête à être téléchargée",
   "f44a122983fb1952": "Mise à jour prête à être installée",
+  "3ac5c5f3a546423a": [
+    "Installer la mise à jour ",
+    ["version"],
+    " et redémarrer T3 Code ?\n\nLes tâches en cours seront interrompues. Assurez-vous d’être prêt avant de continuer."
+  ],
+  "3675d866837f3ca0": "Installer la mise à jour et redémarrer T3 Code ?\n\nLes tâches en cours seront interrompues. Assurez-vous d’être prêt avant de continuer.",
   "592fa6b64e637926": "Les mises à jour automatiques ne sont pas disponibles dans cette version.",
   "21f3082feec7a4a3": "Mises à jour indisponibles",
   "785d723afe13e35d": "Rechercher des mises à jour",
@@ -20750,6 +20756,8 @@
   "6809d46f90948c8f": "Vérification des versions…",
   "9009d3dd5fa62bb6": ["Impossible de passer à ", ["label"]],
   "d37284be709c98cf": "Impossible d’installer la mise à jour",
+  "2fcaef7c15ea7ab2": "Impossible de confirmer la mise à jour",
+  "a03f1edc7c67a30c": "La confirmation de la mise à jour a échoué.",
   "c92ee2b4eb62994b": ["Cette app n’a rien téléchargé, ni ", ["version"], " ni plus récent."],
   "f33eefd0ed491c5f": [
     "Cette app a téléchargé ",

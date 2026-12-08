@@ -8378,6 +8378,12 @@
   "da7dbb06eb0521bc": "Up to date",
   "1d45e88138b4a837": "Update ready to download",
   "f44a122983fb1952": "Update ready to install",
+  "3ac5c5f3a546423a": [
+    "Install update ",
+    ["version"],
+    " and restart T3 Code?\n\nAny running tasks will be interrupted. Make sure you're ready before continuing."
+  ],
+  "3675d866837f3ca0": "Install update and restart T3 Code?\n\nAny running tasks will be interrupted. Make sure you're ready before continuing.",
   "592fa6b64e637926": "Automatic updates are not available in this build.",
   "21f3082feec7a4a3": "Updates unavailable",
   "785d723afe13e35d": "Check for updates",
@@ -20397,6 +20403,8 @@
   "6809d46f90948c8f": "Checking releases…",
   "9009d3dd5fa62bb6": ["Could not switch to ", ["label"]],
   "d37284be709c98cf": "Could not install update",
+  "2fcaef7c15ea7ab2": "Could not confirm update",
+  "a03f1edc7c67a30c": "Update confirmation failed.",
   "c92ee2b4eb62994b": ["This app downloaded nothing, not ", ["version"], " or newer."],
   "f33eefd0ed491c5f": ["This app downloaded ", ["downloaded"], ", not ", ["version"], " or newer."],
   "203b0c7de6b8a59b": ["Switch to ", ["label"], "?"],
