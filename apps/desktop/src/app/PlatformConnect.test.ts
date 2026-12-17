@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off 测试使用真实临时文件和 Node 管道模拟原生凭据及子进程。
+// oxlint-disable effecttsgo/node-builtin-import -- 测试使用真实临时文件和 Node 管道模拟原生凭据及子进程。
 import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

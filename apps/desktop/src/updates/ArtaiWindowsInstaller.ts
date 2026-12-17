@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- NSIS 更新进程须独立于正在退出的 Electron。
+// oxlint-disable effecttsgo/node-builtin-import -- NSIS 更新进程须独立于正在退出的 Electron。
 import * as NodeChildProcess from "node:child_process";
 
 export async function startWindowsUpdate(file: string, installDirectory: string) {

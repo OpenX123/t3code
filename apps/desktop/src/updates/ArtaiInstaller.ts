@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Electron 主进程使用流式文件与校验接口处理安装包。
+// oxlint-disable effecttsgo/node-builtin-import -- Electron 主进程使用流式文件与校验接口处理安装包。
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
@@ -86,16 +86,18 @@ export function makeArtaiUpdater(
   let downloaded: { release: ArtaiUpdate; path: string } | null = null;
   return Updater.ElectronUpdater.of({
     ...base,
-    checkForUpdates: Effect.tryPromise({
-      try: async () => {
-        await pruneCache();
-        events.emit("checking-for-update");
-        offer = await checkArtaiUpdate(version, installer, (url, init) => net.fetch(url, init));
-        events.emit(offer ? "update-available" : "update-not-available", offer);
-      },
-      catch: (cause) =>
-        new Updater.ElectronUpdaterCheckForUpdatesError({ cause, channel: "latest" }),
-    }),
+    checkForUpdates: Effect.fn("ArtaiUpdater.checkForUpdates")(() =>
+      Effect.tryPromise({
+        try: async () => {
+          await pruneCache();
+          events.emit("checking-for-update");
+          offer = await checkArtaiUpdate(version, installer, (url, init) => net.fetch(url, init));
+          events.emit(offer ? "update-available" : "update-not-available", offer);
+        },
+        catch: (cause) =>
+          new Updater.ElectronUpdaterCheckForUpdatesError({ cause, channel: "latest" }),
+      }),
+    ),
     downloadUpdate: Effect.tryPromise({
       try: async () => {
         if (!offer) throw new Error("请先检查更新");
@@ -110,6 +112,8 @@ export function makeArtaiUpdater(
       catch: (cause) =>
         new Updater.ElectronUpdaterDownloadUpdateError({ cause, channel: "latest" }),
     }),
+    // ArtAI installs its verified DMG directly, without Electron's Squirrel ZIP staging.
+    prepareInstall: Effect.void,
     quitAndInstall: Effect.fn("ArtaiUpdater.install")((options) =>
       Effect.tryPromise({
         try: async () => {

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off globalTimers:off -- Electron 主进程的原生适配层负责回调端口、钥匙串和子进程生命周期。
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch, effecttsgo/global-timers -- Electron 主进程的原生适配层负责回调端口、钥匙串和子进程生命周期。
 import { app, BrowserWindow, dialog, shell, safeStorage } from "electron";
 import * as NodeChildProcess from "node:child_process";
 import { artaiRelayIssue } from "@t3tools/shared/artaiRelay";

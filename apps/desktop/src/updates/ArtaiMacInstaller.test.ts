@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- 在 Apple 芯片上实际判断本进程的 Mach-O 架构。
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { expect, it } from "vite-plus/test";
 import { verifyMacUpdateArchitecture } from "./ArtaiMacInstaller.ts";

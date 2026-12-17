@@ -1,11 +1,6 @@
 import { expect, it, vi } from "vite-plus/test";
 import { act, render } from "../../../test/render";
-import {
-  completeConfirmDialogClose,
-  readConfirmDialogState,
-  respondToConfirmDialog,
-  subscribeConfirmDialogHost,
-} from "~/confirmDialog";
+import { confirmDialogsFor } from "~/confirmDialog";
 import {
   PlatformAccountSettings,
   PlatformDeviceRow,
@@ -47,7 +42,8 @@ it("设置登录、连接和退出，取消或确认移除同名离线设备", a
       </>
     );
   }
-  const dispose = subscribeConfirmDialogHost(() => {});
+  const dialogs = confirmDialogsFor(window);
+  const dispose = dialogs.subscribe(() => {});
   try {
     await using screen = await render(<Settings />);
     const buttons = () => [...screen.container.querySelectorAll("button")];
@@ -60,13 +56,13 @@ it("设置登录、连接和退出，取消或确认移除同名离线设备", a
     expect(account.connect).toHaveBeenCalledWith("work");
     for (const confirmed of [false, true]) {
       await act(() => matching("Remove")[1]!.click());
-      expect(readConfirmDialogState()).toMatchObject({
+      expect(dialogs.read()).toMatchObject({
         status: "confirming",
         message: expect.stringContaining("laptop"),
       });
       await act(() => {
-        respondToConfirmDialog(confirmed);
-        completeConfirmDialogClose();
+        dialogs.respond(dialogs.read(), confirmed);
+        dialogs.completeClose(dialogs.read());
       });
       expect(account.remove).toHaveBeenCalledTimes(confirmed ? 1 : 0);
     }
@@ -107,16 +103,17 @@ it.each(["account changed", "server refused"])(
         </>
       );
     }
-    const dispose = subscribeConfirmDialogHost(() => {});
+    const dialogs = confirmDialogsFor(window);
+    const dispose = dialogs.subscribe(() => {});
     try {
       await using screen = await render(<Settings />);
       await expect.element(screen.getByRole("button", { name: "Sign out" })).toBeVisible();
       await screen.getByRole("button", { name: "Remove Mac (fline-id)" }).click();
-      expect(readConfirmDialogState()).toMatchObject({ status: "confirming" });
+      expect(dialogs.read()).toMatchObject({ status: "confirming" });
       if (failure === "account changed") accountId = "another";
       await act(() => {
-        respondToConfirmDialog(true);
-        completeConfirmDialogClose();
+        dialogs.respond(dialogs.read(), true);
+        dialogs.completeClose(dialogs.read());
       });
       await expect
         .element(screen.getByText("Could not finish the action. Try again."))

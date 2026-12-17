@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- 启动入口早于 Electron 服务，使用独立进程环境验证引导代码。
+// oxlint-disable effecttsgo/node-builtin-import -- 启动入口早于 Electron 服务，使用独立进程环境验证引导代码。
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeVM from "node:vm";

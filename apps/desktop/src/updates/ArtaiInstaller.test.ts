@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- 验证磁盘实际下载件的字节和清理结果。
+// oxlint-disable effecttsgo/node-builtin-import -- 验证磁盘实际下载件的字节和清理结果。
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";

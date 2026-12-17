@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- macOS 安装需要调用系统磁盘映像与签名工具。
+// oxlint-disable effecttsgo/node-builtin-import -- macOS 安装需要调用系统磁盘映像与签名工具。
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeEvents from "node:events";
