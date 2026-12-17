@@ -169,6 +169,7 @@ export function refreshDevices() {
         ? await restoredRelayStatus(auth, device.id).catch(() => null)
         : null;
       if (!active()) return;
+      if (!devices.some((current) => current.id === device.id)) continue;
       if (status === "connected") markReady(device.id);
       else if (status !== "connecting") pending.push(device);
     }
@@ -180,7 +181,9 @@ export function refreshDevices() {
       for (const device of next) {
         if (!active()) return;
         // 单台电脑暂时无法配对时，继续连接同账号的其他电脑，下次轮询再试。
-        if (!ready.has(device.id)) await connectDevice(device.id).catch(() => {});
+        if (!ready.has(device.id) && devices.some((current) => current.id === device.id)) {
+          await connectDevice(device.id).catch(() => {});
+        }
       }
     })
     .finally(() => {

@@ -129,6 +129,20 @@ it("复用检查期间退出账号不再发起配对", async () => {
   expect(a.bindEnvironment).not.toHaveBeenCalled();
 });
 
+it("检查旧连接时已移除的设备不会被本轮自动配对加回", async () => {
+  a.request.mockResolvedValue(response(true));
+  a.routingState.mockResolvedValue({ generation: 1, ids: ["desktop"] });
+  a.routePort.mockResolvedValue(12000);
+  const discovery = await import("./artai-discovery");
+  a.run.mockImplementationOnce(async () => {
+    await discovery.withDeviceRemoval("desktop", () => Promise.resolve());
+    return { _tag: "Success", value: null };
+  });
+  await discovery.refreshDevices();
+  expect(discovery.getDevices()).toEqual([]);
+  expect(a.pair).not.toHaveBeenCalled();
+});
+
 it("远端撤销后清理旧监听，目录查询失败保留线路，退出期间不写入配对", async () => {
   const discovery = await import("./artai-discovery");
   a.routingState.mockResolvedValue({ generation: 1, ids: ["removed"] });
