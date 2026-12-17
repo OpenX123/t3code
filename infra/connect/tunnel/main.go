@@ -300,7 +300,11 @@ func (r *relay) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 		json.NewEncoder(w).Encode(list)
 		return
 	}
-	if q.Method != "GET" || (q.URL.Path != "/connect/host" && q.URL.Path != "/connect/connect") {
+	mux := q.URL.Path == "/connect/mux"
+	if mux {
+		w.Header().Set(muxHeader, "1")
+	}
+	if q.Method != "GET" || (q.URL.Path != "/connect/host" && q.URL.Path != "/connect/connect" && !mux) {
 		http.NotFound(w, q)
 		return
 	}
@@ -331,7 +335,7 @@ func (r *relay) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 		}
 	}
 	var target *device
-	if q.URL.Path == "/connect/connect" {
+	if q.URL.Path != "/connect/host" {
 		c.target = id
 		target = r.devices[sub][id]
 		if target == nil {
@@ -377,7 +381,7 @@ func (r *relay) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 		}
 	}()
 	var stream net.Conn
-	if target != nil {
+	if target != nil && !mux {
 		stream, err = target.session.Open()
 		if err != nil {
 			http.Error(w, "offline", 503)
@@ -393,6 +397,10 @@ func (r *relay) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 	defer conn.Close()
 	if stream != nil {
 		pipe(stream, &limitedConn{Conn: conn, ctx: ctx, limiter: traffic})
+		return
+	}
+	if mux {
+		r.mux(sub, cl.SID, id, &limitedConn{Conn: conn, ctx: ctx, limiter: traffic})
 		return
 	}
 	session, err := yamux.Client(conn, nil)
@@ -430,6 +438,41 @@ func (r *relay) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 	}
 	r.mu.Unlock()
 }
+
+// 一条 WebSocket 承载同一目标的多条数据流，客户端新开连接时无需重复 TLS、握手和身份校验。
+// 每条流打开时重新查找目标，目标重连后旧 WebSocket 仍可继续使用。
+const muxHeader = "X-Artai-Mux"
+
+func (r *relay) mux(sub, sid, id string, conn net.Conn) {
+	session, err := yamux.Server(conn, nil)
+	if err != nil {
+		return
+	}
+	defer session.Close()
+	for {
+		stream, err := session.Accept()
+		if err != nil {
+			return
+		}
+		r.mu.Lock()
+		target := r.devices[sub][id]
+		revoked := r.registry.users[sub].Revoked[sid]
+		r.mu.Unlock()
+		if target == nil || revoked {
+			stream.Close()
+			continue
+		}
+		go func() {
+			upstream, err := target.session.Open()
+			if err != nil {
+				stream.Close()
+				return
+			}
+			pipe(stream, upstream)
+		}()
+	}
+}
+
 func main() {
 	if len(os.Args) == 2 && (os.Args[1] == "desktop" || os.Args[1] == "mobile") {
 		desktop(os.Args[1] == "desktop")

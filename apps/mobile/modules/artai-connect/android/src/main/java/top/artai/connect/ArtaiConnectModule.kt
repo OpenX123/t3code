@@ -20,6 +20,7 @@ class ArtaiConnectModule : Module() {
   private val preferences get() = context.getSharedPreferences("artai-device-routes", Context.MODE_PRIVATE)
 
   private val bindings get() = context.getSharedPreferences("artai-device-environments", Context.MODE_PRIVATE)
+  private val state get() = context.getSharedPreferences("artai-connect-state", Context.MODE_PRIVATE)
 
   @Synchronized private fun close() {
     process?.destroy()
@@ -40,6 +41,29 @@ class ArtaiConnectModule : Module() {
 
   private fun routes() = JSONObject(preferences.getString(owner, "{}") ?: "{}")
 
+  private fun spawn(token: String, saved: JSONObject) {
+    close()
+    val binary = File(context.applicationInfo.nativeLibraryDir, "libartai_connect.so")
+    val child = ProcessBuilder(binary.absolutePath, "mobile").start()
+    process = child
+    routeGeneration++
+    writer = child.outputStream.bufferedWriter()
+    reader = child.inputStream.bufferedReader()
+    send(JSONObject().put("token", token).put("routes", saved))
+    activeToken = token
+  }
+
+  // 冷启动时 SSO 刷新还要一次网络往返。先按上次账号恢复本地端口，
+  // 转发进程会等 refresh 送来新凭据再连接中继，App 不会因端口未监听而进入退避。
+  @Synchronized private fun prestart() {
+    if (process?.isAlive == true) return
+    val account = state.getString("owner", "") ?: ""
+    if (account.isBlank()) return
+    owner = account
+    val saved = routes()
+    if (saved.length() > 0) spawn("", saved)
+  }
+
   @Synchronized private fun connect(token: String, pairing: Boolean) {
     val claims = Base64.decode(token.split('.')[1], Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
     val account = JSONObject(String(claims, Charsets.UTF_8)).getString("sub")
@@ -47,20 +71,14 @@ class ArtaiConnectModule : Module() {
     if (owner != account) {
       close()
       owner = account
+      state.edit().putString("owner", account).apply()
     }
     if (process?.isAlive == true) {
       if (token != activeToken) send(JSONObject().put("op", "refresh").put("token", token))
     } else {
       val saved = routes()
       if (!pairing && saved.length() == 0) return
-      close()
-      val binary = File(context.applicationInfo.nativeLibraryDir, "libartai_connect.so")
-      val child = ProcessBuilder(binary.absolutePath, "mobile").start()
-      process = child
-      routeGeneration++
-      writer = child.outputStream.bufferedWriter()
-      reader = child.inputStream.bufferedReader()
-      send(JSONObject().put("token", token).put("routes", saved))
+      spawn(token, saved)
     }
     activeToken = token
   }
@@ -118,6 +136,7 @@ class ArtaiConnectModule : Module() {
   @Synchronized private fun disconnect() {
     close()
     check(preferences.edit().clear().commit())
+    check(state.edit().clear().commit())
     owner = ""
   }
 
@@ -125,6 +144,7 @@ class ArtaiConnectModule : Module() {
     Name("ArtaiConnect")
     AsyncFunction("pair") { token: String, id: String -> pair(token, id) }
     AsyncFunction("refresh") { token: String -> connect(token, false) }
+    AsyncFunction("prestart") { prestart() }
     AsyncFunction("routingState") { token: String ->
       synchronized(this@ArtaiConnectModule) {
         connect(token, false)

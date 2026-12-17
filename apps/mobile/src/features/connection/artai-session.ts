@@ -13,6 +13,7 @@ export const native = requireOptionalNativeModule<{
   environmentId(token: string, id: string): Promise<string | null>;
   bindEnvironment(token: string, id: string, environment: string): Promise<void>;
   refresh(token: string): Promise<void>;
+  prestart?(): Promise<void>;
   routePort(token: string, id: string): Promise<number>;
   forgetRoute(token: string, id: string): Promise<void>;
   stopRoutes(): Promise<number[]>;
@@ -181,6 +182,7 @@ export function startArtaiSessionRestore() {
   const restore = (validate = false) => {
     void token(validate).catch(() => {});
   };
+  void native.prestart?.().catch(() => {});
   restore();
   const timer = setInterval(() => restore(Date.now() - verifiedAt >= 60000), 15000);
   const subscription = AppState.addEventListener("change", (state) => {

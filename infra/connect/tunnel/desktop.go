@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -36,6 +38,10 @@ type bridge struct {
 	mintMu                   sync.Mutex
 	grants                   map[uint64]chan string
 	nextReq                  uint64
+	tokenChanged             chan struct{}
+	muxMu                    sync.Mutex
+	muxes                    map[string]*muxEntry
+	muxRetryAt               atomic.Int64
 }
 type command struct {
 	Op, Token, ID, Name, Backend, Credential string
@@ -56,6 +62,56 @@ func (b *bridge) headers() http.Header {
 	h := http.Header{}
 	h.Set("Authorization", "Bearer "+b.token)
 	return h
+}
+
+var tokenWait, authRetryWait = 10 * time.Second, 6 * time.Second
+
+func tokenFresh(token string) bool {
+	if token == "" {
+		return false
+	}
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return true
+	}
+	var cl claims
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil || json.Unmarshal(payload, &cl) != nil || cl.Exp == 0 {
+		return true
+	}
+	return time.Until(time.Unix(cl.Exp, 0)) > 5*time.Second
+}
+
+func (b *bridge) setToken(token string) {
+	b.token = token
+	if b.tokenChanged != nil {
+		close(b.tokenChanged)
+	}
+	b.tokenChanged = make(chan struct{})
+}
+
+// 手机从后台回来或冷启动时 access token 往往刚过期，刷新只需一次 SSO 往返。
+// 连接先等新凭据，避免直接失败后进入客户端的秒级退避。
+func (b *bridge) awaitToken(ctx context.Context, stale string, limit time.Duration) string {
+	b.mu.Lock()
+	if b.tokenChanged == nil {
+		b.tokenChanged = make(chan struct{})
+	}
+	current, changed := b.token, b.tokenChanged
+	b.mu.Unlock()
+	if current != stale {
+		return current
+	}
+	timer := time.NewTimer(limit)
+	defer timer.Stop()
+	select {
+	case <-changed:
+	case <-timer.C:
+	case <-ctx.Done():
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.token
 }
 
 func renewRelayToken(ctx context.Context, endpoint, token string, delay time.Duration) {
@@ -92,7 +148,7 @@ func renewRelayToken(ctx context.Context, endpoint, token string, delay time.Dur
 
 func (b *bridge) refresh(ctx context.Context, endpoint, token string) {
 	b.mu.Lock()
-	b.token = token
+	b.setToken(token)
 	if b.renewCancel != nil {
 		b.renewCancel()
 	}
@@ -109,10 +165,27 @@ func (b *bridge) refresh(ctx context.Context, endpoint, token string) {
 }
 
 func (b *bridge) dial(ctx context.Context, route, id string) (net.Conn, error) {
+	b.mu.Lock()
+	token := b.token
+	b.mu.Unlock()
+	if !tokenFresh(token) {
+		token = b.awaitToken(ctx, token, tokenWait)
+	}
+	conn, err := b.dialOnce(ctx, route, id)
+	if err == relayIssue("relay-auth") && b.awaitToken(ctx, token, authRetryWait) != token {
+		conn, err = b.dialOnce(ctx, route, id)
+	}
+	return conn, err
+}
+
+func (b *bridge) dialOnce(ctx context.Context, route, id string) (net.Conn, error) {
 	u := "wss://relay.artai.top/connect/" + route + "?" + url.Values{"id": {id}, "name": {b.name}}.Encode()
 	ws, res, err := websocket.Dial(ctx, u, &websocket.DialOptions{HTTPHeader: b.headers(), HTTPClient: client})
 	if err != nil {
 		if res != nil {
+			if route == "mux" && res.StatusCode == http.StatusNotFound && res.Header.Get(muxHeader) == "" {
+				return nil, relayIssue("relay-no-mux")
+			}
 			switch res.StatusCode {
 			case http.StatusUnauthorized:
 				return nil, relayIssue("relay-auth")
@@ -196,6 +269,7 @@ func (b *bridge) host(ctx context.Context) {
 	}
 }
 func (b *bridge) forget(id string) {
+	b.closeMux(id)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if listener := b.listeners[id]; listener != nil {
@@ -229,15 +303,12 @@ func (b *bridge) forward(ctx context.Context, id string, l net.Listener) {
 		}
 		go func() {
 			defer c.Close()
-			s, e := b.dial(ctx, "connect", id)
+			s, e := b.open(ctx, id)
 			b.reportRoute(id, l, e)
 			if e != nil {
 				return
 			}
-			defer s.Close()
-			if _, e = s.Write([]byte("T")); e == nil {
-				pipe(c, s)
-			}
+			pipe(c, s)
 		}()
 	}
 }
@@ -334,5 +405,151 @@ func desktop(hosting bool) {
 				}
 			}(c.ID, c.Req)
 		}
+	}
+}
+
+type muxEntry struct {
+	mu       sync.Mutex
+	session  *yamux.Session
+	lastRead *atomic.Int64
+}
+
+type activityConn struct {
+	net.Conn
+	lastRead *atomic.Int64
+}
+
+func (c activityConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	if n > 0 {
+		c.lastRead.Store(time.Now().UnixNano())
+	}
+	return n, err
+}
+
+const (
+	muxIdleProbe  = 5 * time.Second
+	muxProbeLimit = 2 * time.Second
+	muxIdleClose  = 2 * time.Minute
+)
+
+// open 为一条本地 TCP 连接取得到目标设备的数据流，并已写入类型字节。
+// 中继不支持复用时回退为每条连接单独握手，十分钟后再尝试复用。
+func (b *bridge) open(ctx context.Context, id string) (net.Conn, error) {
+	if time.Now().UnixNano() >= b.muxRetryAt.Load() {
+		stream, err := b.muxStream(ctx, id)
+		if err != relayIssue("relay-no-mux") {
+			return stream, err
+		}
+		b.muxRetryAt.Store(time.Now().Add(10 * time.Minute).UnixNano())
+	}
+	s, err := b.dial(ctx, "connect", id)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = s.Write([]byte("T")); err != nil {
+		s.Close()
+		return nil, relayIssue("relay-unavailable")
+	}
+	return s, nil
+}
+
+func (b *bridge) muxStream(ctx context.Context, id string) (net.Conn, error) {
+	b.muxMu.Lock()
+	if b.muxes == nil {
+		b.muxes = map[string]*muxEntry{}
+	}
+	entry := b.muxes[id]
+	if entry == nil {
+		entry = &muxEntry{}
+		b.muxes[id] = entry
+	}
+	b.muxMu.Unlock()
+
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	for attempt := 0; attempt < 2; attempt++ {
+		if entry.session == nil || entry.session.IsClosed() || (attempt == 0 && !entry.alive()) {
+			if entry.session != nil {
+				entry.session.Close()
+			}
+			entry.session = nil
+			conn, err := b.dial(ctx, "mux", id)
+			if err != nil {
+				return nil, err
+			}
+			lastRead := &atomic.Int64{}
+			lastRead.Store(time.Now().UnixNano())
+			session, err := yamux.Client(activityConn{conn, lastRead}, nil)
+			if err != nil {
+				conn.Close()
+				return nil, relayIssue("relay-unavailable")
+			}
+			entry.session, entry.lastRead = session, lastRead
+			go b.reapMux(id, entry, session)
+		}
+		stream, err := entry.session.Open()
+		if err == nil {
+			if _, err = stream.Write([]byte("T")); err == nil {
+				return stream, nil
+			}
+			stream.Close()
+		}
+		entry.session.Close()
+	}
+	return nil, relayIssue("relay-unavailable")
+}
+
+// 切换网络后旧 WebSocket 可能不报错却已不通。闲置过的复用连接先用一次往返确认存活，
+// 失败就立即重建，而不是等 yamux 保活超时。
+func (e *muxEntry) alive() bool {
+	if time.Since(time.Unix(0, e.lastRead.Load())) < muxIdleProbe {
+		return true
+	}
+	done := make(chan error, 1)
+	go func() { _, err := e.session.Ping(); done <- err }()
+	select {
+	case err := <-done:
+		return err == nil
+	case <-time.After(muxProbeLimit):
+		return false
+	}
+}
+
+func (b *bridge) reapMux(id string, entry *muxEntry, session *yamux.Session) {
+	tick := time.NewTicker(muxIdleClose / 4)
+	defer tick.Stop()
+	idleSince := time.Now()
+	for {
+		select {
+		case <-session.CloseChan():
+			return
+		case <-tick.C:
+		}
+		if session.NumStreams() > 0 {
+			idleSince = time.Now()
+			continue
+		}
+		if time.Since(idleSince) >= muxIdleClose {
+			entry.mu.Lock()
+			if session.NumStreams() == 0 {
+				session.Close()
+			}
+			entry.mu.Unlock()
+		}
+	}
+}
+
+func (b *bridge) closeMux(id string) {
+	b.muxMu.Lock()
+	entry := b.muxes[id]
+	delete(b.muxes, id)
+	b.muxMu.Unlock()
+	if entry != nil {
+		entry.mu.Lock()
+		if entry.session != nil {
+			entry.session.Close()
+		}
+		entry.mu.Unlock()
 	}
 }
