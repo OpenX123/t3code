@@ -4,7 +4,7 @@ import { artaiPairingError, artaiRegistrationError } from "@t3tools/shared/artai
 import { useEffect } from "react";
 import { AppState } from "react-native";
 import { removeArtaiRoutes } from "../../connection/catalog";
-import { connectAccountRelay } from "../../connection/onboarding";
+import { accountRelayStatus, connectAccountRelay } from "../../connection/onboarding";
 import { appAtomRegistry } from "../../state/atom-registry";
 import type { AccountDevice } from "./AccountDeviceMap";
 import { native, getSigned, subscribeSigned, withAccountRoutes } from "./artai-session";
@@ -28,6 +28,15 @@ export const subscribeDevices = (listener: () => void) => {
 function publish(next: readonly AccountDevice[]) {
   devices = next;
   for (const listener of listeners) listener();
+}
+
+function markReady(id: string) {
+  ready.add(id);
+  const device = devices.find((item) => item.id === id);
+  if (device?.relayIssue) {
+    const { relayIssue: _issue, ...recovered } = device;
+    publish(devices.map((item) => (item.id === id ? recovered : item)));
+  }
 }
 
 export function connectDevice(id: string) {
@@ -67,12 +76,7 @@ export function connectDevice(id: string) {
     if (!active()) return;
     if (state.generation !== routeGeneration) ready.clear();
     routeGeneration = state.generation;
-    ready.add(id);
-    const device = devices.find((item) => item.id === id);
-    if (device?.relayIssue) {
-      const { relayIssue: _issue, ...recovered } = device;
-      publish(devices.map((item) => (item.id === id ? recovered : item)));
-    }
+    markReady(id);
   }).finally(() => pairing.delete(id));
   pairing.set(id, task);
   return task;
@@ -101,6 +105,19 @@ export async function forgetLocalRoute(auth: string, id: string) {
   if (result._tag !== "Success") throw new Error("未能清除设备连接");
   await native!.forgetRoute(auth, id);
   ready.delete(id);
+}
+
+async function restoredRelayStatus(auth: string, id: string) {
+  const environment = await native!.environmentId(auth, id);
+  if (!environment) return null;
+  const port = await native!.routePort(auth, id);
+  if (!port) return null;
+  const result = await runAtomCommand(appAtomRegistry, accountRelayStatus, {
+    environmentId: EnvironmentId.make(environment),
+    deviceId: id,
+    port,
+  });
+  return result._tag === "Success" ? result.value : null;
 }
 
 export function refreshDevices() {
@@ -142,7 +159,20 @@ export function refreshDevices() {
     for (const id of ready) {
       if (!next.some((device) => device.id === id && device.online)) ready.delete(id);
     }
-    return { next, active };
+    // Native startup already restores saved ports. Let the existing connection finish
+    // before deciding to replace its credentials. A failed restore is retried next refresh.
+    const pending: AccountDevice[] = [];
+    for (const device of next) {
+      if (!active()) return;
+      if (!device.online || ready.has(device.id)) continue;
+      const status = state.ids.includes(device.id)
+        ? await restoredRelayStatus(auth, device.id).catch(() => null)
+        : null;
+      if (!active()) return;
+      if (status === "connected") markReady(device.id);
+      else if (status !== "connecting") pending.push(device);
+    }
+    return { next: pending, active };
   })
     .then(async (batch) => {
       if (!batch) return;
@@ -150,7 +180,7 @@ export function refreshDevices() {
       for (const device of next) {
         if (!active()) return;
         // 单台电脑暂时无法配对时，继续连接同账号的其他电脑，下次轮询再试。
-        if (device.online && !ready.has(device.id)) await connectDevice(device.id).catch(() => {});
+        if (!ready.has(device.id)) await connectDevice(device.id).catch(() => {});
       }
     })
     .finally(() => {

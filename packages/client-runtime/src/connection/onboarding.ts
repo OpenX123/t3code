@@ -58,6 +58,7 @@ import {
   connectionRoutes,
   isRelayLearnedRoute,
   routeEntry,
+  routeHttpBaseUrl,
   signsInThroughConnect,
   sshTargetKey,
 } from "./routes.ts";
@@ -75,6 +76,40 @@ export interface AccountRelayPairingInput {
   readonly previousPort?: number;
   readonly expectedEnvironmentId?: EnvironmentId;
 }
+
+/** A fresh registration replaces the supervisor, even when its socket is already healthy. */
+export const accountRelayStatus = Effect.fn(
+  "clientRuntime.connection.onboarding.accountRelayStatus",
+)(function* (input: {
+  readonly environmentId: EnvironmentId;
+  readonly deviceId: string;
+  readonly port: number;
+}) {
+  const registry = yield* EnvironmentRegistry.EnvironmentRegistry;
+  const { environmentId, deviceId, port } = input;
+  const entry = (yield* SubscriptionRef.get(registry.entries)).get(environmentId);
+  if (!entry?.enabled) return null;
+  const id = accountDeviceRouteId(environmentId, deviceId);
+  const address = "http://127.0.0.1:" + port;
+  return yield* registry
+    .run(
+      environmentId,
+      Effect.gen(function* () {
+        const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+        const state = yield* SubscriptionRef.get(supervisor.state);
+        const restoring = state.phase === "connecting" && state.attempt === 1 && !state.lastFailure;
+        if (state.phase !== "connected" && !restoring) return null;
+        const prepared = Option.getOrNull(yield* SubscriptionRef.get(supervisor.prepared));
+        // While preparing, only defer discovery for the exact saved primary route.
+        if (!prepared && !restoring) return null;
+        const target = prepared?.target ?? entry.target;
+        const url = prepared?.httpBaseUrl ?? routeHttpBaseUrl(entry);
+        if (target._tag !== "BearerConnectionTarget" || target.connectionId !== id) return null;
+        return url?.replace(/\/$/, "") === address ? state.phase : null;
+      }),
+    )
+    .pipe(Effect.catchTags({ EnvironmentNotRegisteredError: () => Effect.succeed(null) }));
+});
 
 export interface SshConnectionInput {
   readonly target: DesktopSshEnvironmentTarget;

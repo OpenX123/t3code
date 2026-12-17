@@ -28,6 +28,11 @@ export const connectPairingUrl = createRuntimeCommand(connectionAtomRuntime, {
     ),
 });
 
+export const accountRelayStatus = createRuntimeCommand(connectionAtomRuntime, {
+  label: "mobile:connection:account-relay-status",
+  execute: ConnectionOnboarding.accountRelayStatus,
+});
+
 export const connectAccountRelay = createRuntimeCommand(connectionAtomRuntime, {
   label: "mobile:connection:account-relay",
   execute: (input: ConnectionOnboarding.AccountRelayPairingInput) =>

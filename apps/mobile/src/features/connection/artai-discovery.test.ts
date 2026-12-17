@@ -17,7 +17,10 @@ vi.mock("./artai-session", () => ({
   withAccountRoutes: (task: (token: string, active: () => boolean) => unknown) =>
     task("authorized", () => a.auth.active),
 }));
-vi.mock("../../connection/onboarding", () => ({ connectAccountRelay: "register" }));
+vi.mock("../../connection/onboarding", () => ({
+  connectAccountRelay: "register",
+  accountRelayStatus: "status",
+}));
 vi.mock("../../connection/catalog", () => ({ removeArtaiRoutes: "remove" }));
 vi.mock("../../state/atom-registry", () => ({ appAtomRegistry: {} }));
 vi.mock("@t3tools/client-runtime/state/runtime", () => ({ runAtomCommand: a.run }));
@@ -75,6 +78,57 @@ it("同账号登录后在后台连接在线电脑，已注册设备轮询期间�
   await discovery.refreshDevices();
   expect(a.pair).toHaveBeenCalledTimes(3);
 });
+it("冷启动复用已连接的设备，进程重启后重新核对端口，仍可手动配对", async () => {
+  a.request.mockResolvedValue(response(true));
+  a.routingState.mockResolvedValue({ generation: 1, ids: ["desktop"] });
+  a.routePort.mockResolvedValue(12000);
+  a.run.mockResolvedValueOnce({ _tag: "Success", value: "connected" });
+  const discovery = await import("./artai-discovery");
+  await discovery.refreshDevices();
+  await discovery.refreshDevices();
+  expect(a.run).toHaveBeenCalledOnce();
+  expect(a.pair).not.toHaveBeenCalled();
+  await discovery.connectDevice("desktop");
+  expect(a.pair).toHaveBeenCalledOnce();
+  a.routingState.mockResolvedValue({ generation: 2, ids: ["desktop"] });
+  a.routePort.mockResolvedValue(13000);
+  a.run.mockResolvedValueOnce({ _tag: "Success", value: null });
+  await discovery.refreshDevices();
+  expect(a.pair).toHaveBeenCalledTimes(2);
+});
+
+it("首轮恢复中不重复配对，恢复失败后仍能自动配对", async () => {
+  a.request.mockResolvedValue(response(true));
+  a.routingState.mockResolvedValue({ generation: 1, ids: ["desktop"] });
+  a.routePort.mockResolvedValue(12000);
+  a.run.mockResolvedValueOnce({ _tag: "Success", value: "connecting" });
+  const discovery = await import("./artai-discovery");
+  await discovery.refreshDevices();
+  expect(a.pair).not.toHaveBeenCalled();
+  expect(a.run).toHaveBeenCalledWith({}, "status", {
+    environmentId: "existing-env",
+    deviceId: "desktop",
+    port: 12000,
+  });
+  a.run.mockResolvedValueOnce({ _tag: "Success", value: null });
+  await discovery.refreshDevices();
+  expect(a.pair).toHaveBeenCalledOnce();
+});
+
+it("复用检查期间退出账号不再发起配对", async () => {
+  a.request.mockResolvedValue(response(true));
+  a.routingState.mockResolvedValue({ generation: 1, ids: ["desktop"] });
+  a.routePort.mockResolvedValue(12000);
+  a.run.mockImplementationOnce(async () => {
+    a.auth.active = false;
+    return { _tag: "Success", value: null };
+  });
+  const discovery = await import("./artai-discovery");
+  await discovery.refreshDevices();
+  expect(a.pair).not.toHaveBeenCalled();
+  expect(a.bindEnvironment).not.toHaveBeenCalled();
+});
+
 it("远端撤销后清理旧监听，目录查询失败保留线路，退出期间不写入配对", async () => {
   const discovery = await import("./artai-discovery");
   a.routingState.mockResolvedValue({ generation: 1, ids: ["removed"] });

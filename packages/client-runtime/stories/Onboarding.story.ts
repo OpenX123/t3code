@@ -3,6 +3,8 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
+import { accountRelayStatus } from "../src/connection/onboarding.ts";
+import { EnvironmentRegistry } from "../src/connection/registry.ts";
 import { connectionRoutes, routeHttpBaseUrl } from "../src/connection/routes.ts";
 
 import * as Story from "../testkit/story/Story.ts";
@@ -49,6 +51,18 @@ describe("Spec: Onboarding, Pairing, SSH, and Direct Pairing", () => {
               })
               .pipe(Effect.flip);
             expect(error._tag).toBe("ConnectionBlockedError");
+          }),
+        ),
+        Story.Client.awaitConnected(host, { minGeneration: 1 }),
+        Story.do("reuse only the connected device on its current relay port", (state) =>
+          Effect.gen(function* () {
+            const status = (deviceId: string, port: number) =>
+              accountRelayStatus({ environmentId: host.environmentId, deviceId, port }).pipe(
+                Effect.provideService(EnvironmentRegistry, state.registry()),
+              );
+            expect(yield* status("office", 31002)).toBe("connected");
+            expect(yield* status("office", 31001)).toBeNull();
+            expect(yield* status("other", 31002)).toBeNull();
           }),
         ),
       );
