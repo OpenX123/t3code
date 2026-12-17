@@ -555,54 +555,62 @@ describe("createSteadyShellAtoms", () => {
     later.release();
   });
 
-  it("shows rows that missed the update when the trailing window ends", () => {
-    const catalog = Atom.make<EnvironmentCatalogState>({
-      isReady: true,
-      entries: new Map([
-        [A, entry(A)],
-        [B, entry(B)],
-      ]),
-    });
-    const [oldA, oldB, freshA, freshB] = [snapshot(1), snapshot(2), snapshot(3), snapshot(4)];
-    const snapshots = Atom.family((environmentId: EnvironmentId) =>
-      Atom.make<OrchestrationV2ShellSnapshot | null>(environmentId === A ? oldA : oldB),
-    );
-    const connections = Atom.family((_: EnvironmentId) => Atom.make(connected));
-    const confirmed = AsyncResult.success<SupervisorConnectionState>({
-      ...AVAILABLE_CONNECTION_STATE,
-      desired: true,
-      phase: "connected",
-      confirmedResumes: 1,
-    });
-    const foreground = Atom.make(0);
-    const steady = createSteadyShellAtoms({
-      catalogValueAtom: catalog,
-      snapshotAtom: snapshots,
-      shellStateAtom: Atom.family((_: EnvironmentId) =>
-        Atom.make<EnvironmentShellState>({ ...EMPTY_SHELL_STATE, status: "live" }),
-      ),
-      rowActionsAtom: Atom.family((_: EnvironmentId) => Atom.make(0)),
-      connectionStateAtom: connections,
-      serverConfigValueAtom: Atom.family((_: EnvironmentId) => Atom.make(null)),
-      foregroundAtom: foreground,
-    });
-    const registry = AtomRegistry.make();
-    const release = registry.mount(steady.snapshotAtom(A));
+  it.each([undefined, 150])(
+    "releases both batches on resume without confirming a silent host (cap %s)",
+    (maxBatchDelayMs) => {
+      const catalog = Atom.make<EnvironmentCatalogState>({
+        isReady: true,
+        entries: new Map([
+          [A, entry(A)],
+          [B, entry(B)],
+        ]),
+      });
+      const [oldA, oldB, freshA, freshB] = [snapshot(1), snapshot(2), snapshot(3), snapshot(4)];
+      const snapshots = Atom.family((environmentId: EnvironmentId) =>
+        Atom.make<OrchestrationV2ShellSnapshot | null>(environmentId === A ? oldA : oldB),
+      );
+      const connections = Atom.family((_: EnvironmentId) => Atom.make(connected));
+      const confirmed = AsyncResult.success<SupervisorConnectionState>({
+        ...AVAILABLE_CONNECTION_STATE,
+        desired: true,
+        phase: "connected",
+        confirmedResumes: 1,
+      });
+      const foreground = Atom.make(0);
+      const steady = createSteadyShellAtoms({
+        ...(maxBatchDelayMs === undefined ? {} : { maxBatchDelayMs }),
+        catalogValueAtom: catalog,
+        snapshotAtom: snapshots,
+        shellStateAtom: Atom.family((_: EnvironmentId) =>
+          Atom.make<EnvironmentShellState>({ ...EMPTY_SHELL_STATE, status: "live" }),
+        ),
+        rowActionsAtom: Atom.family((_: EnvironmentId) => Atom.make(0)),
+        connectionStateAtom: connections,
+        serverConfigValueAtom: Atom.family((_: EnvironmentId) => Atom.make(null)),
+        foregroundAtom: foreground,
+      });
+      const registry = AtomRegistry.make();
+      const release = registry.mount(steady.snapshotAtom(A));
 
-    // The app returns. A's socket answers with new rows; B's has not answered when the update
-    // comes, and its rows arrive after it.
-    registry.set(foreground, 1);
-    registry.set(snapshots(A), freshA);
-    registry.set(connections(A), confirmed);
-    vi.advanceTimersByTime(WINDOW);
-    expect(registry.get(steady.snapshotAtom(A))).toBe(freshA);
-    registry.set(snapshots(B), freshB);
-    expect(registry.get(steady.snapshotAtom(B))).toBe(oldB);
+      // The app returns. A's socket answers with new rows; B's has not answered when the update
+      // comes, and its rows arrive after it.
+      registry.set(foreground, 1);
+      registry.set(snapshots(A), freshA);
+      registry.set(connections(A), confirmed);
+      vi.advanceTimersByTime((maxBatchDelayMs ?? WINDOW) - 1);
+      expect(registry.get(steady.snapshotAtom(A))).toBe(oldA);
+      vi.advanceTimersByTime(1);
+      expect(registry.get(steady.snapshotAtom(A))).toBe(freshA);
+      registry.set(snapshots(B), freshB);
+      vi.advanceTimersByTime((maxBatchDelayMs ?? TRAILING) - 1);
+      expect(registry.get(steady.snapshotAtom(B))).toBe(oldB);
 
-    vi.advanceTimersByTime(TRAILING);
-    expect(registry.get(steady.snapshotAtom(B))).toBe(freshB);
-    release();
-  });
+      vi.advanceTimersByTime(1);
+      expect(registry.get(steady.snapshotAtom(B))).toBe(freshB);
+      expect(registry.get(steady.unconfirmedAtom(B))).toBe(true);
+      release();
+    },
+  );
 
   it("keeps unconfirmed rows stale through a missed probe's retries, after a delay", () => {
     const catalog = Atom.make<EnvironmentCatalogState>({

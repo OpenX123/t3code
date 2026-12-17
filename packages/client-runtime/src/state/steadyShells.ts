@@ -270,10 +270,13 @@ export function stepSteadyShells(
   inputs: ReadonlyArray<SteadyShellInput>,
   now: number,
   signals: SteadyShellSignals = DEFAULT_SIGNALS,
+  maxBatchDelayMs = Infinity,
 ): SteadyShellsState {
   const resumed = signals.foreground !== previous.foreground;
   const requested = signals.requests !== previous.requests;
-  const releaseBy = (resumed ? null : previous.releaseAt) ?? now + STEADY_SHELL_RELEASE_WINDOW_MS;
+  const releaseBy =
+    (resumed ? null : previous.releaseAt) ??
+    now + Math.min(STEADY_SHELL_RELEASE_WINDOW_MS, maxBatchDelayMs);
   const trailingBy = resumed ? null : previous.trailingAt;
   const shells = new Map<EnvironmentId, SteadyShell>();
   const put = (environmentId: EnvironmentId, next: SteadyShell) => {
@@ -418,7 +421,9 @@ export function stepSteadyShells(
       const isReady = ready.has(input.environmentId);
       const mode: SteadyShellMode = isReady ? "following" : final ? "waiting" : "parked";
       // Set once: a later update does not move the trailing one.
-      if (mode === "parked") trailingAt = trailingBy ?? now + STEADY_SHELL_TRAILING_WINDOW_MS;
+      if (mode === "parked") {
+        trailingAt = trailingBy ?? now + Math.min(STEADY_SHELL_TRAILING_WINDOW_MS, maxBatchDelayMs);
+      }
       // A socket that has still not shown it works stays unconfirmed, so it parks until it does.
       const rest = {
         mode,
@@ -516,6 +521,8 @@ export function createSteadyShellAtoms<E>(input: {
   readonly foregroundAtom?: Atom.Atom<number>;
   /** Whether a list shows the rows. Without it, one always does. */
   readonly onScreenAtom?: Atom.Atom<boolean>;
+  /** Caps each batch's wait for other hosts. Incomplete replays still wait for synchronization. */
+  readonly maxBatchDelayMs?: number;
 }) {
   // Config pushes arrive every few minutes; this value changes about once a day.
   const alwaysOnAtom = Atom.family((environmentId: EnvironmentId) =>
@@ -554,11 +561,17 @@ export function createSteadyShellAtoms<E>(input: {
         confirmedResumes: connection.confirmedResumes ?? 0,
       });
     }
-    state = stepSteadyShells(state, inputs, now(), {
-      foreground: input.foregroundAtom === undefined ? 0 : get(input.foregroundAtom),
-      requests: get(latestRequestsAtom),
-      onScreen: input.onScreenAtom === undefined ? true : get(input.onScreenAtom),
-    });
+    state = stepSteadyShells(
+      state,
+      inputs,
+      now(),
+      {
+        foreground: input.foregroundAtom === undefined ? 0 : get(input.foregroundAtom),
+        requests: get(latestRequestsAtom),
+        onScreen: input.onScreenAtom === undefined ? true : get(input.onScreenAtom),
+      },
+      input.maxBatchDelayMs,
+    );
     const wakeAt = Math.min(state.releaseAt ?? Infinity, state.trailingAt ?? Infinity);
     if (wakeAt !== Infinity) {
       const timer = setTimeout(() => get.refreshSelf(), Math.max(0, wakeAt - now()));

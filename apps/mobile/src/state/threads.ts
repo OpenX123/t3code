@@ -85,6 +85,8 @@ const steadyShells = createSteadyShellAtoms({
   serverConfigValueAtom: serverEnvironment.configValueAtom,
   foregroundAtom: foregroundReturnsAtom,
   onScreenAtom: Atom.make((get) => get(threadListOnScreen.flag) && !get(liveThreadRowView.flag)),
+  // Batch nearby replies, but show fresh rows before a slow peer triggers the sync indicator.
+  maxBatchDelayMs: 150,
 });
 /**
  * True while lists show older rows than the client holds. After the app returns or an
