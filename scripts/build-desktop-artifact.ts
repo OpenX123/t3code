@@ -1085,8 +1085,9 @@ export function resolveWindowsServerAsarIgnoreGlobs(arch: typeof BuildArch.Type)
 }
 
 export const WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT = 80;
-// Native Windows builds generate one bytecode cache file per loaded server chunk.
-const WINDOWS_PACKAGED_COMPILE_CACHE_FILE_LIMIT = 80;
+// Native Windows builds generate one bytecode cache file per loaded server chunk; the upstream
+// sync raised that to 237 in artai-v0.2.1, so keep headroom while still catching runaway growth.
+const WINDOWS_PACKAGED_COMPILE_CACHE_FILE_LIMIT = 320;
 export const WINDOWS_SERVER_RESOURCE_SOURCE_DIR = "apps/desktop/prod-resources/windows-server";
 export const WINDOWS_SERVER_EXTRA_RESOURCES = [
   {
