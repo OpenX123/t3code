@@ -13,6 +13,7 @@ import {
   CircleAlertIcon,
   FolderIcon,
   ImageIcon,
+  KeyRoundIcon,
   PaperclipIcon,
   PlayIcon,
   XIcon,
@@ -847,9 +848,11 @@ export function ComposerAttachInput({
 export function ComposerAttachButton({
   onOpenPicker,
   onPickFolder,
+  onAddSecret,
 }: {
   readonly onOpenPicker: () => void;
   readonly onPickFolder?: (() => void) | undefined;
+  readonly onAddSecret?: (() => void) | undefined;
 }) {
   const gt = useGT();
   // The clip's weight sits in its upper loop; 1px down reads as centered on the row.
@@ -890,6 +893,23 @@ export function ComposerAttachButton({
           label={<T>Add folder</T>}
         >
           <FolderIcon />
+        </SharedTooltipTrigger>
+      ) : null}
+      {onAddSecret ? (
+        <SharedTooltipTrigger
+          render={
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              onPointerDown={(event) => event.preventDefault()}
+              onClick={onAddSecret}
+              aria-label={gt`Add a secret`}
+            />
+          }
+          label={<T>Add a secret</T>}
+        >
+          <KeyRoundIcon />
         </SharedTooltipTrigger>
       ) : null}
     </>
