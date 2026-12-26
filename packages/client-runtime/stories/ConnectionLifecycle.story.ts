@@ -1,6 +1,7 @@
 import { ORCHESTRATION_PROTOCOL_VERSION } from "@t3tools/contracts";
 import { describe, it } from "@effect/vitest";
 
+import { accountDeviceRouteId } from "../src/connection/routes.ts";
 import * as Story from "../testkit/story/Story.ts";
 
 const { Auth, Connection } = Story;
@@ -194,6 +195,53 @@ describe("Spec: Connection Lifecycle, Routing, Wakeups, and Registry", () => {
         Story.advance("200 millis"),
         Story.Client.awaitConnected(box, { minGeneration: 3 }),
         Connection.expectWatchedPhases(box, { all: "connected", previousSocketClosed: true }),
+      );
+    },
+  );
+
+  it.effect(
+    "uses remote probe timing for ArtAI forwards without changing ordinary loopback recovery",
+    () => {
+      const forwarded = Story.Host.define("env-forwarded", {
+        label: "Remote Mac",
+        httpBaseUrl: "http://127.0.0.1:39210",
+      });
+      const local = Story.Host.define("env-local", {
+        label: "Local",
+        httpBaseUrl: "http://127.0.0.1:3773",
+      });
+      return Story.make({ name: "account-relay-resume", hosts: [forwarded, local] })(
+        Story.Client.registerBearer(forwarded, {
+          connectionId: accountDeviceRouteId(forwarded.environmentId, "device-A"),
+        }),
+        Story.Client.registerBearer(local),
+        Story.Client.awaitConnected(forwarded),
+        Story.Client.awaitConnected(local),
+        Connection.setEndpoint(forwarded, { socketOpenDelay: "2 seconds" }),
+        Connection.setEndpoint(local, { socketOpenDelay: "2 seconds" }),
+        Story.Host.setProbeBehavior(forwarded, { mode: "ok", delay: "1200 millis" }),
+        Story.Host.setProbeBehavior(local, { mode: "ok", delay: "1200 millis" }),
+        Story.Network.wakeup("application-active-probe"),
+        Story.advance("3 seconds"),
+        Connection.expectState(forwarded, {
+          phase: "connected",
+          generation: 1,
+          minConfirmedResumes: 1,
+        }),
+        Story.Client.expectConnected(local, { generation: 2 }),
+
+        // A slow network change can delay both the socket and the fresh HTTP check.
+        Connection.setEndpoint(forwarded, { socketOpenDelay: null, httpSilent: true }),
+        Story.Host.setProbeBehavior(forwarded, { mode: "ok", delay: "4 seconds" }),
+        Story.Network.wakeup("network-changed"),
+        Story.advance("5 seconds"),
+        Story.Client.expectConnected(forwarded, { generation: 1 }),
+
+        Connection.setEndpoint(forwarded, { httpSilent: false }),
+        Story.Host.setProbeBehavior(forwarded, { mode: "silent" }),
+        Story.Network.wakeup("network-changed"),
+        Story.advance("3 seconds"),
+        Story.Client.expectConnected(forwarded, { generation: 2 }),
       );
     },
   );

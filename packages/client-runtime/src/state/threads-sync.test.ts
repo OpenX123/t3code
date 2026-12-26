@@ -143,6 +143,7 @@ const makeHarness = Effect.fn("TestEnvironmentThreads.makeHarness")(function* (o
   readonly historyPaging?: "enabled" | "no-http" | "no-controller";
   readonly socketSnapshots?: true;
   readonly initialConfig?: Effect.Effect<object>;
+  readonly initialConnectionState?: SupervisorConnectionState;
   readonly historyHttpClient?: HttpClient.HttpClient;
   readonly getTurnItem?: (input: {
     readonly itemId: TurnItemId;
@@ -166,7 +167,7 @@ const makeHarness = Effect.fn("TestEnvironmentThreads.makeHarness")(function* (o
   const backgroundSaves = yield* Ref.make<ReadonlyArray<OrchestrationV2ThreadDetailSnapshot>>([]);
   const removedThreads = yield* Ref.make<ReadonlyArray<ThreadId>>([]);
   const supervisorState = yield* SubscriptionRef.make<SupervisorConnectionState>(
-    AVAILABLE_CONNECTION_STATE,
+    options?.initialConnectionState ?? AVAILABLE_CONNECTION_STATE,
   );
   const streamFrom = (queue: Queue.Queue<TestThreadInput>) =>
     Stream.fromQueue(queue).pipe(
@@ -2542,6 +2543,137 @@ describe("EnvironmentThreads", () => {
         );
         expect(Option.isNone(recovered.error)).toBe(true);
       }),
+  );
+
+  it.effect(
+    "retries a stalled catch-up from the committed cursor without replacing the socket",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness({
+          completionMarker: true,
+          initialConnectionState: {
+            ...AVAILABLE_CONNECTION_STATE,
+            desired: true,
+            phase: "connected",
+          },
+          resumeCache: {
+            owner: undefined,
+            snapshot: {
+              state: {
+                ...EMPTY_ENVIRONMENT_THREAD_STATE,
+                status: "live",
+                data: Option.some(BASE_PROJECTION),
+                sequence: CACHED_SNAPSHOT_SEQUENCE,
+              },
+              sequence: CACHED_SNAPSHOT_SEQUENCE,
+              persisted: true,
+            },
+          },
+        });
+        yield* awaitSubscriptionCount(h, 1);
+        yield* TestClock.adjust("4 seconds");
+        yield* Queue.offer(h.inputs, titleUpdated("Unconfirmed", CACHED_SNAPSHOT_SEQUENCE + 2));
+        yield* awaitThreadState(h.observed, (state) => state.status === "synchronizing");
+        yield* TestClock.adjust("4 seconds");
+        expect(yield* SubscriptionRef.get(h.subscriptionCount)).toBe(1);
+        yield* TestClock.adjust("1 second");
+        expect(yield* SubscriptionRef.get(h.subscriptionCount)).toBe(2);
+        expect(yield* Ref.get(h.lastSubscribeAfterSequence)).toBe(CACHED_SNAPSHOT_SEQUENCE);
+        const waiting = yield* SubscriptionRef.get(h.threadState);
+        expect(Option.getOrThrow(waiting.data).thread.title).toBe(BASE_PROJECTION.thread.title);
+        expect(waiting.sequence).toBe(CACHED_SNAPSHOT_SEQUENCE);
+        yield* Queue.offerAll(h.inputs, [
+          titleUpdated("Confirmed", CACHED_SNAPSHOT_SEQUENCE + 1),
+          synchronized(),
+        ]);
+        const live = yield* awaitThreadState(h.observed, (state) => state.status === "live");
+        expect(Option.getOrThrow(live.data).thread.title).toBe("Confirmed");
+        expect(live.sequence).toBe(CACHED_SNAPSHOT_SEQUENCE + 1);
+        yield* TestClock.adjust("90 seconds");
+        expect(yield* SubscriptionRef.get(h.subscriptionCount)).toBe(2);
+        expect(yield* Ref.get(h.retryCount)).toBe(0);
+      }),
+  );
+
+  it.effect("bounds unconfirmed catch-up even when events keep arriving without a marker", () =>
+    Effect.gen(function* () {
+      let sequence = CACHED_SNAPSHOT_SEQUENCE;
+      const h = yield* makeHarness({
+        cached: BASE_PROJECTION,
+        streamFor: (count) =>
+          count === 1
+            ? Stream.tick("1 second").pipe(
+                Stream.map(() => titleUpdated("Unconfirmed", ++sequence)),
+              )
+            : undefined,
+      });
+      yield* awaitSubscriptionCount(h, 1);
+      yield* TestClock.adjust("29 seconds");
+      expect(yield* SubscriptionRef.get(h.subscriptionCount)).toBe(1);
+      yield* TestClock.adjust("1 second");
+      expect(yield* SubscriptionRef.get(h.subscriptionCount)).toBe(2);
+      expect(yield* Ref.get(h.lastSubscribeAfterSequence)).toBe(CACHED_SNAPSHOT_SEQUENCE);
+      const live = yield* awaitThreadState(h.observed, (state) => state.status === "live");
+      expect(Option.getOrThrow(live.data).thread.title).toBe(BASE_PROJECTION.thread.title);
+    }),
+  );
+
+  it.effect("recovers a silent cold socket over HTTP and ignores the old session's deadline", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness({
+        socketSnapshots: true,
+        completionMarker: true,
+        httpSnapshot: {
+          _tag: "present",
+          snapshot: { snapshotSequence: CACHED_SNAPSHOT_SEQUENCE, projection: BASE_PROJECTION },
+        },
+      });
+      yield* awaitSubscriptionCount(h, 1);
+      expect(yield* Ref.get(h.loaderCalls)).toBe(0);
+      yield* TestClock.adjust("5 seconds");
+      expect(yield* SubscriptionRef.get(h.subscriptionCount)).toBe(2);
+      expect(yield* Ref.get(h.loaderCalls)).toBe(1);
+      expect(yield* Ref.get(h.lastSubscribeAfterSequence)).toBe(CACHED_SNAPSHOT_SEQUENCE);
+      yield* TestClock.adjust("9 seconds");
+      yield* h.replaceSession;
+      yield* awaitSubscriptionCount(h, 3);
+      yield* TestClock.adjust("2 seconds");
+      expect(yield* SubscriptionRef.get(h.subscriptionCount)).toBe(3);
+      yield* Queue.offer(h.inputs, synchronized());
+      const live = yield* awaitThreadState(h.observed, (state) => state.status === "live");
+      expect(Option.getOrThrow(live.data)).toEqual(BASE_PROJECTION);
+    }),
+  );
+
+  it.effect("tries a bounded snapshot before parking a silent thread until the next wakeup", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness({
+        cached: BASE_PROJECTION,
+        socketSnapshots: true,
+        completionMarker: true,
+      });
+      yield* awaitSubscriptionCount(h, 1);
+      yield* TestClock.adjust("15 seconds");
+      expect(yield* SubscriptionRef.get(h.subscriptionCount)).toBe(3);
+      expect(yield* Ref.get(h.lastSubscribeAfterSequence)).toBeUndefined();
+      expect(yield* Ref.get(h.lastAcceptBoundedSnapshot)).toBe(true);
+      yield* TestClock.adjust("3 minutes");
+      expect(yield* SubscriptionRef.get(h.subscriptionCount)).toBe(3);
+      const parked = yield* SubscriptionRef.get(h.threadState);
+      expect(parked.status).toBe("cached");
+      expect(Option.isSome(parked.error)).toBe(true);
+      expect(Option.getOrThrow(parked.data)).toEqual(BASE_PROJECTION);
+      yield* Queue.offer(h.wakeups, "application-active-probe");
+      yield* TestClock.adjust("1 second");
+      expect(yield* SubscriptionRef.get(h.subscriptionCount)).toBe(4);
+      expect(yield* Ref.get(h.lastSubscribeAfterSequence)).toBe(CACHED_SNAPSHOT_SEQUENCE);
+      yield* Queue.offer(h.inputs, synchronized());
+      const live = yield* awaitThreadState(h.observed, (state) => state.status === "live");
+      expect(Option.isNone(live.error)).toBe(true);
+      yield* Queue.offerAll(h.wakeups, ["application-active-probe", "application-active-long"]);
+      yield* TestClock.adjust("1 minute");
+      expect(yield* SubscriptionRef.get(h.subscriptionCount)).toBe(4);
+    }),
   );
 
   it.effect("publishes a 20-event catch-up as one state change at its marker", () =>

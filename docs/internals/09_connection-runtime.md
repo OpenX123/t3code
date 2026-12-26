@@ -75,8 +75,14 @@ active connections stay manageable without extending the credential's lifetime.
 ## Subscriptions, caching, and mutations
 
 - [Thread detail](../../packages/client-runtime/src/state/threads.ts) separates subscription
-  lifetime from cache lifetime: mounted consumers share one live stream (stopping when the last
-  unmounts), while a short-lived cache retains state and its replay cursor for fast back navigation.
+  lifetime from cache lifetime. Mounted consumers share one live stream. The main chat keeps
+  [recent live details](../../packages/client-runtime/src/state/threadRetention.ts) mounted briefly
+  across navigation, without keeping their visit trackers alive. Leaving the foreground releases
+  those extra readers. Once the last reader leaves, only the snapshot and replay cursor remain.
+- A missing thread completion marker can stall a single subscription on a healthy socket.
+  Retry that subscription from the committed cursor, then request a bounded page where supported.
+  Discard unconfirmed events with the failed attempt. A suspended phone returning to a healthy
+  socket needs to restart a thread that exhausted its retries, but can keep live subscriptions.
 - Commit cached state and replay cursor together only after an update completes. Cancellation must
   not advance the cursor past applied data, and an old scope must not overwrite a newer scope's
   cache.

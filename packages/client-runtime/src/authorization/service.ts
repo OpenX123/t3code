@@ -89,6 +89,7 @@ export class RemoteEnvironmentAuthorization extends Context.Service<
       readonly wsBaseUrl: string;
       readonly bearerToken: string;
       readonly connectionMethod: ClientConnectionMethod;
+      readonly viaAccountRelay?: boolean;
     }) => Effect.Effect<AuthorizedRemoteEnvironment, ConnectionAttemptError>;
     readonly authorizeDpop: (input: {
       readonly expectedEnvironmentId: EnvironmentId;
@@ -105,6 +106,7 @@ export class RemoteEnvironmentAuthorization extends Context.Service<
       readonly connectionId: string;
       readonly httpBaseUrl: string;
       readonly wsBaseUrl: string;
+      readonly viaAccountRelay?: boolean;
     }) => Effect.Effect<AuthorizedRemoteEnvironment, ConnectionAttemptError>;
     readonly authorizeDirectDpopHttp: (
       connection: DirectDpopConnection,
@@ -243,6 +245,7 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
       readonly expectedEnvironmentId: EnvironmentId;
       readonly httpBaseUrl: string;
       readonly connectionMethod: ClientConnectionMethod;
+      readonly viaAccountRelay?: boolean;
     }) {
       const checked = checkedDescriptors.get(input.httpBaseUrl);
       checkedDescriptors.delete(input.httpBaseUrl);
@@ -256,8 +259,10 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
           : yield* fetchDescriptor(
               input.httpBaseUrl,
               input.connectionMethod,
-              // An SSH forward listens on loopback but reaches a remote host.
-              input.connectionMethod === "direct" && isNearbyAddress(input.httpBaseUrl)
+              // SSH and ArtAI forwards listen on loopback but reach a remote host.
+              input.connectionMethod === "direct" &&
+                !input.viaAccountRelay &&
+                isNearbyAddress(input.httpBaseUrl)
                 ? NEARBY_DESCRIPTOR_TIMEOUT_MS
                 : undefined,
             ).pipe(Effect.provideService(HttpClient.HttpClient, httpClient));
@@ -280,6 +285,7 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
       readonly wsBaseUrl: string;
       readonly bearerToken: string;
       readonly connectionMethod: ClientConnectionMethod;
+      readonly viaAccountRelay?: boolean;
     }) {
       const descriptor = yield* verifyDirectEndpoint(input);
       const socket =
@@ -685,6 +691,7 @@ const makeWithOptions = Effect.fn("RemoteEnvironmentAuthorization.make")(functio
         expectedEnvironmentId: input.expectedEnvironmentId,
         httpBaseUrl: input.httpBaseUrl,
         connectionMethod: "direct",
+        viaAccountRelay: input.viaAccountRelay === true,
       });
       const connection = { connectionId: input.connectionId, httpBaseUrl: input.httpBaseUrl };
       const openSocket = (credential: DpopConnectionCredential) =>

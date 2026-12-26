@@ -56,6 +56,7 @@ import {
   subscribeDynamicWithInput,
   subscriptionRetryDelay,
 } from "../rpc/client.ts";
+import type { RpcSession } from "../rpc/session.ts";
 import { parseThreadKey, threadKey } from "./entities.ts";
 import {
   applyOrchestrationV2ProjectionEvent,
@@ -103,6 +104,8 @@ function statusWithoutLiveData(
   return Option.isSome(data) ? "cached" : "empty";
 }
 
+const THREAD_SYNC_IDLE_MS = [5_000, 10_000, 20_000] as const;
+const THREAD_SYNC_COMPLETION_MS = 30_000;
 const HISTORY_LOAD_ERROR = msg("Could not load earlier activity.");
 const WORK_HISTORY_CHANGED_ERROR = msg("Work history changed. Retry loading it.");
 const THREAD_ERRORS: ReadonlySet<string> = new Set([
@@ -442,6 +445,13 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   if (resumeCache?.owner === owner) resumeCache.snapshot = committed;
   const awaitingCompletion = yield* Ref.make(false);
   const applyLock = yield* Semaphore.make(1);
+  const stateScope = yield* Effect.scope;
+  let syncTimer: Fiber.Fiber<void> | undefined;
+  const cancelSyncTimer = Effect.suspend(() => {
+    const timer = syncTimer;
+    syncTimer = undefined;
+    return timer ? Fiber.interrupt(timer) : Effect.void;
+  });
   // Save only completed data/cursor updates. A canceled scope must not cache
   // a cursor whose event has not reached the data yet.
   const announceRequests = makeThreadRequestsResolvedAnnouncer(environmentId, threadId);
@@ -1101,6 +1111,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     item: OrchestrationV2ThreadStreamItem,
   ) {
     if (item.kind === "synchronized") {
+      yield* cancelSyncTimer;
       yield* Ref.set(awaitingCompletion, false);
       yield* SubscriptionRef.updateSome(state, (current) =>
         Option.isSome(current.data) &&
@@ -1138,10 +1149,12 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   // replays them). Both run under applyLock: each batch lands wholly before or after an attempt.
   let attempt: unknown;
   let catchUp: OrchestrationV2ThreadStreamItem[] = [];
+  let lastProgressAt = 0;
   const startAttempt = applyLock.withPermits(1)(
-    Effect.sync(() => {
+    Effect.gen(function* () {
       attempt = undefined;
       catchUp = [];
+      yield* cancelSyncTimer;
     }),
   );
   // Keep this per-batch streaming path untraced for the same reason as applyEventsLocked.
@@ -1150,14 +1163,16 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   ) {
     yield* applyLock.withPermits(1)(
       Effect.gen(function* () {
+        const held = catchUp.length;
         let completes = false;
         for (const [input, item] of received) {
           if (input !== attempt) continue;
           catchUp.push(item);
           if (item.kind === "synchronized") completes = true;
         }
-        if (catchUp.length === 0) return;
+        if (catchUp.length === held) return;
         if (!completes && (yield* Ref.get(awaitingCompletion))) {
+          lastProgressAt = yield* Clock.currentTimeMillis;
           // A warm resume keeps its "live" status until it learns it is behind.
           yield* SubscriptionRef.updateSome(state, (current) =>
             current.status === "live"
@@ -1696,10 +1711,18 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     Effect.forkScoped,
   );
 
+  // A successful mobile probe confirms the socket, but cannot restart a parked subscription.
+  let syncParked = false;
   const foregroundResubscriptions = Option.match(wakeups, {
     onNone: () => Stream.never,
     onSome: (service) =>
-      service.changes.pipe(Stream.filter(ConnectionWakeups.shouldResubscribeAfterWakeup)),
+      service.changes.pipe(
+        Stream.filter(
+          (reason) =>
+            ConnectionWakeups.shouldResubscribeAfterWakeup(reason) ||
+            (syncParked && ConnectionWakeups.resetsRetryBackoff(reason)),
+        ),
+      ),
   });
 
   // Only the first subscription after a warm live resume keeps the retained
@@ -1718,6 +1741,47 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
   });
   // A stream defect parks the subscription until something resubscribes it.
   const resubscribes = yield* Queue.unbounded<void>();
+  let timedOut: { session: RpcSession; retries: number } | undefined;
+  const watchCompletion = Effect.fnUntraced(function* (
+    session: RpcSession,
+    input: object,
+    retries: number,
+    idleMs: number,
+  ) {
+    // A missing marker must not let a busy thread buffer live events indefinitely.
+    const deadline = lastProgressAt + THREAD_SYNC_COMPLETION_MS;
+    let remaining = idleMs;
+    while (remaining > 0) {
+      yield* Effect.sleep(remaining);
+      remaining = yield* applyLock.withPermit(
+        Effect.gen(function* () {
+          if (
+            attempt !== input ||
+            !(yield* Ref.get(awaitingCompletion)) ||
+            Option.getOrNull(yield* SubscriptionRef.get(supervisor.session)) !== session
+          )
+            return 0;
+          const left =
+            Math.min(lastProgressAt + idleMs, deadline) - (yield* Clock.currentTimeMillis);
+          if (left > 0) return left;
+          // A timeout can race a buffered marker. Invalidate the old input before switchMap
+          // replaces the stream, keeping the unconfirmed events out of the resume cursor.
+          attempt = undefined;
+          const bufferedItems = catchUp.length;
+          catchUp = [];
+          timedOut = { session, retries: retries + 1 };
+          yield* Effect.logWarning("Thread synchronization timed out waiting for completion.", {
+            environmentId,
+            threadId,
+            bufferedItems,
+            retries,
+          });
+          yield* Queue.offer(resubscribes, undefined);
+          return 0;
+        }),
+      );
+    }
+  });
   // A resumed replay that dies (an event this client cannot decode) dies the same
   // way from the same cursor, so later attempts reload the full snapshot until one applies.
   const resuming = yield* Ref.make(false);
@@ -1755,6 +1819,14 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
       ORCHESTRATION_V2_WS_METHODS.subscribeThread,
       Effect.fn("EnvironmentThreadState.makeSubscribeInput")(function* (session) {
         yield* startAttempt;
+        const retries = timedOut?.session === session ? timedOut.retries : 0;
+        timedOut = undefined;
+        const idleMs = THREAD_SYNC_IDLE_MS[retries];
+        syncParked = idleMs === undefined;
+        if (idleMs === undefined) {
+          yield* setStreamError(new ThreadSyncError());
+          return yield* Effect.never;
+        }
         const deltaRetryDelay = yield* Ref.getAndSet(pendingDeltaResyncDelay, undefined);
         if (deltaRetryDelay !== undefined) {
           yield* setStreamError(new ThreadSyncError());
@@ -1851,9 +1923,14 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
           Effect.gen(function* () {
             const latest = yield* SubscriptionRef.get(state);
             const sequence = yield* SubscriptionRef.get(lastSequence);
-            const canResume = Option.isSome(latest.data) && !(yield* Ref.get(forceSnapshot));
-            yield* Ref.set(resuming, canResume);
             const acceptBoundedSnapshot = yield* Ref.get(acceptsBoundedSocketSnapshots);
+            const repairFromPage =
+              retries === THREAD_SYNC_IDLE_MS.length - 1 &&
+              acceptBoundedSnapshot &&
+              Option.exists(config, (value) => value.threadSnapshotPagination === true);
+            const canResume =
+              Option.isSome(latest.data) && !repairFromPage && !(yield* Ref.get(forceSnapshot));
+            yield* Ref.set(resuming, canResume);
             const acceptTextDeltas = (yield* Ref.get(deltaResyncs)) < MAX_TEXT_DELTA_RESYNCS;
             const acceptDeferredTurns = !(yield* Ref.get(deferTurnsDisabled));
 
@@ -1877,6 +1954,10 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
               acceptCompactItemBodies: true as const,
             };
             attempt = input;
+            lastProgressAt = yield* Clock.currentTimeMillis;
+            syncTimer = yield* watchCompletion(session, input, retries, idleMs).pipe(
+              Effect.forkIn(stateScope),
+            );
             return input;
           }),
         );

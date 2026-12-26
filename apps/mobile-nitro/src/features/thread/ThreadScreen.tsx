@@ -113,6 +113,7 @@ import {
   threadEnvironment,
   threadStateAtom,
   unconfirmedEnvironmentAtom,
+  viewRecentThread,
   visitThread,
 } from "../../state/threads.ts";
 import { environmentPresentations } from "../../state/environments.ts";
@@ -523,6 +524,11 @@ export function ThreadScreen(props?: { readonly inspectorPreview?: ThreadInspect
   useEffect(() => {
     void visitThread(threadRef);
   }, [threadRef]);
+
+  const mainChat = inspectorPreview === undefined;
+  useEffect(() => {
+    if (mainChat) return viewRecentThread(threadRef);
+  }, [mainChat, threadRef]);
 
   useEffect(() => {
     if (projectId === null) return;

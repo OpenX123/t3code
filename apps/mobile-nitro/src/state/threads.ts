@@ -14,6 +14,7 @@ import {
   createEnvironmentThreadDetailAtoms,
   createEnvironmentThreadShellAtoms,
   createEnvironmentThreadStateAtoms,
+  createRecentThreadSubscriptions,
   startIdleThreadPageSaver,
   createOlderSettledThreadAtoms,
   createThreadEnvironmentAtoms,
@@ -101,6 +102,15 @@ export const threadStateAtom = (environmentId: EnvironmentId, threadId: ThreadId
   deliveredThreadStateAtom(scopedThreadKey({ environmentId, threadId }));
 
 export const environmentThreadDetails = createEnvironmentThreadDetailAtoms(threadStateAtom);
+export const viewRecentThread = createRecentThreadSubscriptions({
+  registry: appAtomRegistry,
+  statusAtom: environmentThreadDetails.statusAtom,
+  isForeground: () => currentAppState() === "active",
+  onSuspend: (release) =>
+    onAppStateChange((state) => {
+      if (state === "background") release();
+    }),
+});
 
 export const threadFamilies = createThreadFamilyAtoms(
   connectionAtomRuntime,

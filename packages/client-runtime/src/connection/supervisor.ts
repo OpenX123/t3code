@@ -46,6 +46,7 @@ import {
   entryWithLabel,
   entryWithRoutes,
   insertRoute,
+  isAccountRelayForward,
   routeHttpBaseUrl,
   usableRoutes,
   type ReportedEndpoint,
@@ -1190,14 +1191,16 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
     return undefined;
   });
 
-  const leaseRouteKind = (lease: ConnectionDriver.EnvironmentConnectionLease) =>
+  const probeRouteKind = (lease: ConnectionDriver.EnvironmentConnectionLease) =>
     currentRoutes.pipe(
       Effect.map((routes) => {
         const route = routes.find(
           (candidate) =>
             connectionRouteId(candidate.target) === connectionRouteId(lease.prepared.target),
         );
-        return route === undefined ? undefined : connectionRouteKind(route);
+        if (route === undefined) return undefined;
+        // The ArtAI forwarder listens on loopback, but probes travel to the remote device.
+        return isAccountRelayForward(route) ? "relay" : connectionRouteKind(route);
       }),
     );
 
@@ -1314,7 +1317,7 @@ export const make = Effect.fn("EnvironmentSupervisor.make")(function* (
       Stream.runForEach(() => requestBetterRouteCheck(lease)),
       Effect.forkScoped,
     );
-    const routeKind = yield* leaseRouteKind(lease);
+    const routeKind = yield* probeRouteKind(lease);
     // Skip idle ticks. Keep the same sampling times so a request must still
     // span two checks without an inbound frame before we probe.
     const requestUnanswered = Effect.gen(function* () {

@@ -62,7 +62,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { dismissGitActionResult, useGitActionProgress } from "../../state/use-vcs-action-state";
 import { vcsEnvironment } from "../../state/vcs";
 import { LoadingScreen } from "../../components/LoadingScreen";
-import { Platform, Pressable, View } from "react-native";
+import { AppState, Platform, Pressable, View } from "react-native";
 import { HeaderHeightContext } from "@react-navigation/elements";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../components/ui/AppText";
@@ -125,8 +125,17 @@ import {
   SYNCING_SHOW_DELAY_MS,
 } from "@t3tools/client-runtime/state/shell";
 import { resolveLatestMergeBackRun } from "@t3tools/client-runtime/state/thread-workflows";
-import { threadEnvironment, unconfirmedEnvironmentAtom } from "../../state/threads";
-import { threadErrorText, type ThreadSyncError } from "@t3tools/client-runtime/state/threads";
+import { appAtomRegistry } from "../../state/atom-registry";
+import {
+  environmentThreadDetails,
+  threadEnvironment,
+  unconfirmedEnvironmentAtom,
+} from "../../state/threads";
+import {
+  createRecentThreadSubscriptions,
+  threadErrorText,
+  type ThreadSyncError,
+} from "@t3tools/client-runtime/state/threads";
 import { workspacePreparationRetryRunIds } from "@t3tools/client-runtime/state/turn-item-presentation";
 import { useProjects, useSideChats } from "../../state/entities";
 import { useMobileProjectGroupingSettings } from "../../state/project-grouping";
@@ -173,6 +182,22 @@ function firstRouteParam(value: string | string[] | undefined): string | null {
   const first = Array.isArray(value) ? value[0] : value;
   return first === undefined || first.trim().length === 0 ? null : first;
 }
+
+const viewRecentThread = createRecentThreadSubscriptions({
+  registry: appAtomRegistry,
+  statusAtom: environmentThreadDetails.statusAtom,
+  isForeground: () => AppState.currentState === "active",
+  onSuspend: (release) => {
+    const state = AppState.addEventListener("change", (next) => {
+      if (next === "background") release();
+    });
+    const warning = AppState.addEventListener("memoryWarning", release);
+    return () => {
+      state.remove();
+      warning.remove();
+    };
+  },
+});
 
 const RECONNECT_ERROR_DELAY_MS = 5_000;
 const NO_ENVIRONMENT_ATOM = Atom.make(false);
@@ -487,7 +512,7 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
   const gt = useGT();
   useAndroidWorkspaceBack();
   const connectionsReady = useConnectionsReady();
-  const { selectedThread, selectedThreadListed } = useThreadSelection();
+  const { selectedThread, selectedThreadListed, selectedThreadDetailRef } = useThreadSelection();
   const params = props.route.params ?? {};
   const environmentIdRaw = firstRouteParam(params.environmentId);
   const threadIdRaw = firstRouteParam(params.threadId);
@@ -520,6 +545,14 @@ function LiveThreadRouteController(props: ThreadRouteScreenProps) {
   }
   const routeThreadShown = selectedThread !== null && selectedThreadKey === routeThreadKey;
   const focused = useIsFocused();
+  const viewedThreadId = selectedThreadDetailRef?.threadId;
+  const viewedEnvironmentId = selectedThreadDetailRef?.environmentId;
+  const mainChat = focused && !props.inspectorPresentation;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Hand the open detail subscription to the registry when this route loses focus.
+  useEffect(() => {
+    if (!mainChat || viewedEnvironmentId === undefined || viewedThreadId === undefined) return;
+    return viewRecentThread({ environmentId: viewedEnvironmentId, threadId: viewedThreadId });
+  }, [mainChat, viewedEnvironmentId, viewedThreadId]);
   const reopening =
     routeName === "Thread" &&
     !props.inspectorPresentation &&

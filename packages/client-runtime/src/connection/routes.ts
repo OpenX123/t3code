@@ -34,6 +34,7 @@ export type ConnectionRouteKind =
   | "ssh";
 
 const RELAY_ROUTE_ID = "relay";
+const ACCOUNT_DEVICE_ROUTE_PREFIX = "artai:";
 
 export function connectionRouteId(target: ConnectionTarget): string {
   switch (target._tag) {
@@ -112,7 +113,19 @@ export function routeHttpBaseUrl(route: ConnectionRoute): string | null {
 }
 
 export function accountDeviceRouteId(environmentId: EnvironmentId, deviceId: string): string {
-  return `artai:${environmentId}:${deviceId}`;
+  return `${ACCOUNT_DEVICE_ROUTE_PREFIX}${environmentId}:${deviceId}`;
+}
+
+function isAccountRelayTarget(target: ConnectionTarget): boolean {
+  return (
+    target._tag === "BearerConnectionTarget" &&
+    target.connectionId.startsWith(ACCOUNT_DEVICE_ROUTE_PREFIX)
+  );
+}
+
+// A learned LAN address can use an ArtAI route's credential without using its forwarder.
+export function isAccountRelayForward(route: ConnectionRoute): boolean {
+  return isAccountRelayTarget(route.target) && connectionRouteKind(route) === "loopback";
 }
 
 export interface AccountRelayRouteBinding {
@@ -137,7 +150,7 @@ export function findAccountRelayRoute(
       if (deviceId) {
         if (target.connectionId === accountDeviceRouteId(target.environmentId, deviceId))
           return route;
-        if (target.connectionId.startsWith("artai:")) continue;
+        if (isAccountRelayTarget(target)) continue;
       }
       if (address && routeHttpBaseUrl(route)?.replace(/\/$/, "") === address) {
         fallback = route;

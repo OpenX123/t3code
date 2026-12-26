@@ -8,6 +8,7 @@ import {
   NodeId,
   RunId,
   RuntimeRequestId,
+  ThreadId,
   TurnItemId,
   type OrchestrationV2Checkpoint,
   type OrchestrationV2ConversationMessage,
@@ -19,6 +20,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { vi } from "vite-plus/test";
 
 import { v2Now, v2Projection, v2ThreadId } from "./orchestrationV2TestFixtures.ts";
 import {
@@ -32,7 +34,12 @@ import {
   sameThreadStructure,
 } from "./threadDetail.ts";
 import { mergeOlderHistoryIntoProjection } from "./threadHistoryMerge.ts";
-import { EMPTY_ENVIRONMENT_THREAD_STATE, ThreadSyncError } from "./threadState.ts";
+import {
+  EMPTY_ENVIRONMENT_THREAD_STATE,
+  type EnvironmentThreadState,
+  ThreadSyncError,
+} from "./threadState.ts";
+import { createRecentThreadSubscriptions } from "./threadRetention.ts";
 
 const later = DateTime.makeUnsafe("2026-06-20T00:00:01.000Z");
 
@@ -153,6 +160,80 @@ it("exposes a thread sync error as data and clears it on recovery", () => {
   } finally {
     unmount();
     registry.dispose();
+  }
+});
+
+it("keeps only recent live chats through navigation and releases them on expiry or suspension", async () => {
+  vi.useFakeTimers();
+  const registry = AtomRegistry.make();
+  const opened: string[] = [];
+  const closed: string[] = [];
+  const suspend = new Set<() => void>();
+  const push = new Map<string, (state: EnvironmentThreadState) => void>();
+  const live: EnvironmentThreadState = {
+    ...EMPTY_ENVIRONMENT_THREAD_STATE,
+    status: "live",
+    data: Option.some(v2Projection),
+  };
+  const source = Atom.family((key: string) =>
+    Atom.make((get) => {
+      opened.push(key);
+      push.set(key, (state) => get.setSelf(AsyncResult.success(state)));
+      get.addFinalizer(() => {
+        closed.push(key);
+        push.delete(key);
+      });
+      return AsyncResult.success(live);
+    }),
+  );
+  const details = createEnvironmentThreadDetailAtoms((env, id) => source(`${env}/${id}`));
+  const view = createRecentThreadSubscriptions({
+    registry,
+    statusAtom: details.statusAtom,
+    isForeground: () => true,
+    onSuspend: (release) => {
+      suspend.add(release);
+      return () => suspend.delete(release);
+    },
+  });
+  const open = (id: string, env = "mac") =>
+    view({ environmentId: EnvironmentId.make(env), threadId: ThreadId.make(id) });
+  try {
+    open("a")();
+    open("b")();
+    await vi.advanceTimersByTimeAsync(30_000);
+    push.get("mac/a")!({ ...live, sequence: 42 });
+    const leaveAgain = open("a");
+    const a = { environmentId: EnvironmentId.make("mac"), threadId: ThreadId.make("a") };
+    expect(registry.get(details.sequenceAtom(a))).toBe(42);
+    leaveAgain();
+    open("c")();
+    const leave = open("a", "pc");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(opened).toEqual(["mac/a", "mac/b", "mac/c", "pc/a"]);
+    expect(closed).toEqual(["mac/b"]);
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(closed).toEqual(["mac/b"]);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(closed).toEqual(["mac/b", "mac/a", "mac/c"]);
+    leave();
+    const leaveCurrent = open("d");
+    for (const release of suspend) release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(closed).toEqual(["mac/b", "mac/a", "mac/c", "pc/a"]);
+    expect(suspend.size).toBe(0);
+    leaveCurrent();
+    push.get("mac/d")!({ ...live, status: "cached" });
+    expect(suspend.size).toBe(0);
+    const leaveLoading = open("e");
+    push.get("mac/e")!(EMPTY_ENVIRONMENT_THREAD_STATE);
+    leaveLoading();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(closed.slice(-2)).toEqual(["mac/d", "mac/e"]);
+  } finally {
+    for (const release of suspend) release();
+    registry.dispose();
+    vi.useRealTimers();
   }
 });
 

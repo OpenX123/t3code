@@ -70,6 +70,62 @@ describe("Spec: Onboarding, Pairing, SSH, and Direct Pairing", () => {
   );
 
   it.effect(
+    "allows a slow ArtAI descriptor for both saved credentials and keeps the local deadline",
+    () => {
+      const local = Story.Host.define("env-local", { httpBaseUrl: "http://127.0.0.1:3773" });
+      const bearer = Story.Host.define("env-bearer", { httpBaseUrl: "http://127.0.0.1:31001" });
+      const dpop = Story.Host.define("env-dpop", {
+        httpBaseUrl: "http://127.0.0.1:31002",
+        dpopEnabled: true,
+      });
+      return Story.make({
+        name: "account-relay-descriptor-timeout",
+        hosts: [local, bearer, dpop],
+        initialNetworkStatus: "offline",
+      })(
+        Story.Client.registerBearer(local),
+        Story.do("pair both forwarding ports", (state) =>
+          Effect.gen(function* () {
+            for (const host of [bearer, dpop]) {
+              yield* state.onboarding().registerAccountRelayPairing({
+                deviceId: host.environmentId,
+                pairingUrl: `${state.host(host).httpBaseUrl}/#token=test`,
+              });
+            }
+          }),
+        ),
+        Story.settle(),
+        ...[local, bearer, dpop].map((box) =>
+          Story.Host.configure(box, "delay the descriptor", (host) => {
+            host.setHttpHandler("/.well-known/t3/environment", () =>
+              Effect.succeed(Response.json(host.descriptor)).pipe(Effect.delay("4 seconds")),
+            );
+          }),
+        ),
+        Story.Network.setStatus("online"),
+        Story.advance("2999 millis"),
+        Connection.expectState(local, { phase: "connecting", failure: null }),
+        Story.advance("1 millis"),
+        Connection.expectState(local, {
+          phase: "backoff",
+          failure: { tag: "ConnectionTransientError", reason: "timeout" },
+        }),
+        Connection.expectState(bearer, { phase: "connecting", failure: null }),
+        Connection.expectState(dpop, { phase: "connecting", failure: null }),
+        Story.advance("1 second"),
+        Story.Client.awaitConnected(bearer),
+        Story.Client.awaitConnected(dpop),
+        Story.HttpAuth.expectDirectDpopPrepared(dpop),
+        Story.Host.dropSockets(dpop, { code: 1012 }),
+        Story.Client.awaitPhase(dpop, "backoff"),
+        Story.Client.retryNow(dpop),
+        Story.advance("4 seconds"),
+        Story.Client.awaitConnected(dpop, { minGeneration: 2 }),
+      );
+    },
+  );
+
+  it.effect(
     "negotiates DPoP pairing with restricted scopes, adds multi-route LAN pairing, and normalizes bearer URL updates",
     () => {
       const hostA = Story.Host.define("env-pair-a", {

@@ -328,7 +328,7 @@ import {
 import { holdBrowserTraceUploads } from "../state/browserTraceUpload";
 import { hostEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { FORK_UNAVAILABLE } from "@t3tools/client-runtime/state/composer-dispatch";
-import { environmentThreadDetails, threadEnvironment } from "../state/threads";
+import { environmentThreadDetails, threadEnvironment, viewRecentThread } from "../state/threads";
 import {
   resolveProviderMentionSkillsForCwd,
   resolveProvidersForCwd,
@@ -2037,6 +2037,11 @@ export default function ChatView(props: ChatViewProps) {
     filesHead === null ? workspaceMutationId : `${workspaceMutationId ?? ""}:${filesHead}`;
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const backgroundThread = use(BackgroundThreadContext);
+  const mainChat = !backgroundThread && !embedded && !poppedOut && routeThreadDetailRef !== null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keep the main chat's subscription mounted across route changes.
+  useEffect(() => {
+    if (mainChat) return viewRecentThread({ environmentId, threadId });
+  }, [mainChat, environmentId, threadId]);
   const ownerDocument = view.document;
   const scriptKeybindings =
     environmentById.get(environmentId)?.serverConfig?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS;

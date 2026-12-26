@@ -9,6 +9,7 @@ import {
   createEnvironmentThreadDetailAtoms,
   createEnvironmentThreadShellAtoms,
   createEnvironmentThreadStateAtoms,
+  createRecentThreadSubscriptions,
   startIdleThreadPageSaver,
   EMPTY_ENVIRONMENT_THREAD_STATE,
   type EnvironmentThreadState,
@@ -27,6 +28,7 @@ import * as Stream from "effect/Stream";
 
 import { environmentCatalog } from "../connection/catalog";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { getDocumentActivity, subscribeDocumentActivity } from "../lib/documentActivity";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { serverEnvironment } from "./server";
@@ -51,6 +53,15 @@ export const environmentThreadStateAtom = environmentThreads.stateAtom;
 export const environmentThreadDetails = createEnvironmentThreadDetailAtoms(
   environmentThreads.stateAtom,
 );
+export const viewRecentThread = createRecentThreadSubscriptions({
+  registry: appAtomRegistry,
+  statusAtom: environmentThreadDetails.statusAtom,
+  isForeground: () => getDocumentActivity().visible,
+  onSuspend: (release) =>
+    subscribeDocumentActivity(() => {
+      if (!getDocumentActivity().visible) release();
+    }),
+});
 
 // The host can finish a message's run before its dispatch reply arrives. An ended run proves the
 // host took the message, so the send settles instead of holding the composer and the thread's queue.

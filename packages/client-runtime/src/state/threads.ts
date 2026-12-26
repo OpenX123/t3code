@@ -32,6 +32,7 @@ export function createEnvironmentThreadStateAtoms<R, E>(
 }
 
 export { threadErrorText } from "./environmentThreads.ts";
+export { createRecentThreadSubscriptions } from "./threadRetention.ts";
 export * as EnvironmentThreads from "./environmentThreads.ts";
 export * as ThreadCommandQueue from "./threadCommandQueue.ts";
 export * as ThreadShellUpdates from "./threadShellUpdates.ts";
