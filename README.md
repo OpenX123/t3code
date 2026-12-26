@@ -37,10 +37,11 @@ sudo xattr -dr com.apple.quarantine '/Applications/T3Code(Dev).app'
 - [v0.2.0](https://github.com/OpenX123/t3code/releases/tag/artai-v0.2.0)
 - [v0.2.1](https://github.com/OpenX123/t3code/releases/tag/artai-v0.2.1)
 - [v0.2.2](https://github.com/OpenX123/t3code/releases/tag/artai-v0.2.2)
+- [v0.2.3](https://github.com/OpenX123/t3code/releases/tag/artai-v0.2.3)
 
 ## 开始使用
 
-1. 在电脑上安装并登录至少一个编程代理，例如在终端运行 `codex login` 或 `claude auth login`。在桌面应用中打开项目文件夹并开始会话。各代理的配置见[编程代理安装指南](./docs/user/install.md#providers)。
+1. 在电脑上配置至少一个编程代理，例如 Codex、Claude Code 或 GitHub Copilot。在桌面应用中打开项目文件夹并开始会话。各代理的配置见[编程代理安装指南](./docs/user/install.md#providers)。
 2. 要从 Android 或另一台电脑接着工作，在两台设备的「设置 → 设备互联」里选择「登录艺用智能」，使用同一个账号。保持运行编程代理的电脑在线，并让桌面应用继续运行。
 3. 回到聊天列表，打开目标电脑上的已有会话并发送消息。也可以在「设置 → 设备互联」查看设备的在线状态、管理账号下的设备。
 

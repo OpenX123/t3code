@@ -1,5 +1,6 @@
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { EnvironmentId, type DesktopBridge } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { DesktopBridge } from "@t3tools/contracts/ipc";
 import { artaiPairingError, artaiRegistrationError } from "@t3tools/shared/artaiRelay";
 import * as Schema from "effect/Schema";
 import { useSyncExternalStore } from "react";

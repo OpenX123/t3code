@@ -1,4 +1,5 @@
-import { EnvironmentId, type DesktopBridge } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { DesktopBridge } from "@t3tools/contracts/ipc";
 import { useGT } from "gt-react";
 import { useState, useSyncExternalStore } from "react";
 import { Button } from "../ui/button";
